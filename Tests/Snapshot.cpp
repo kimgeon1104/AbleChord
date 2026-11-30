@@ -59,6 +59,36 @@ int main (int argc, char** argv)
         return ok ? 0 : 1;
     }
 
+    if (args.contains ("multirt"))
+    {
+        // Real processor in Multi mode: pattern notes come out, no allocation after warm-up.
+        AbleChordProcessor m;
+        m.prepareToPlay (48000.0, 512);
+        auto set = [&] (const char* id, float v) { auto* prm = m.apvts.getParameter (id); prm->setValueNotifyingHost (prm->convertTo0to1 (v)); };
+        set ("sync", 0); set ("rateHz", 20); set ("multi", 1);
+        pt::Pattern pat; pat.length = 8; pat.mode = pt::PlayMode::Hold; pat.loop = true;
+        pt::Layer a, b;
+        a.keyVel[60] = 90; a.fill (0, 0, a.newId()); a.fill (2, 2, a.newId()); a.fill (4, 6, a.newId());
+        b.keyVel[60] = 10; b.keyVel[64] = 30; b.fill (0, 7, b.newId());
+        pat.layers = { a, b };
+        m.setPattern (pat);
+        juce::AudioBuffer<float> audio (2, 512);
+        int ons = 0;
+        for (int blk = 0; blk < 60; ++blk)
+        {
+            juce::MidiBuffer buf;
+            buf.ensureSize (2048);
+            if (blk == 0) buf.addEvent (juce::MidiMessage::noteOn (1, 50, (juce::uint8) 100), 0);
+            gCountAllocs = blk >= 10;
+            m.processBlock (audio, buf);
+            gCountAllocs = false;
+            for (const auto e : buf) ons += e.getMessage().isNoteOn();
+        }
+        const bool ok = ons >= 10 && gAllocs.load() == 0;
+        std::printf ("[%s] multi realtime: %d note-ons over 60 blocks, allocations after warm-up=%d\n", ok ? "PASS" : "FAIL", ons, gAllocs.load());
+        return ok ? 0 : 1;
+    }
+
     if (args.contains ("bus"))
     {
         // Integration check: A (layer 1) and B (layer 2) register to track 1, C outputs track 1.

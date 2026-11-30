@@ -205,4 +205,5 @@ JUCE는 `../LoopbackMixer/JUCE`가 있으면 그것을 쓰고, 없으면 configu
 - `build/AbleChordTest_artefacts/Release/AbleChordTest.exe`: 타이밍 엔진 오프라인 테스트(70개)
 - `build/AbleChordShot_artefacts/Release/AbleChordShot.exe out.png [rel] [lp] [drum]`: UI 스냅샷 렌더.
   `AbleChordShot.exe x bus`: 인스턴스 3개로 전역 트랙 통합 점검.
-  `AbleChordShot.exe x drag`: 레이어 목록의 홀드 후 드래그 점검
+  `AbleChordShot.exe x drag`: 레이어 목록의 홀드 후 드래그 점검.
+  `AbleChordShot.exe x multirt`: 실제 프로세서로 Multi 모드를 돌려 오디오 스레드 할당 점검

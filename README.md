@@ -207,6 +207,7 @@ Pass `-DJUCE_DIR=<path>` to use another JUCE checkout.
 - `build/AbleChordTest_artefacts/Release/AbleChordTest.exe`: offline tests of the timing engine (70 tests)
 - `build/AbleChordShot_artefacts/Release/AbleChordShot.exe out.png [rel] [lp] [drum]`: renders the editor to a PNG;
   `AbleChordShot.exe x bus` runs three instances against one global track as an integration check;
-  `AbleChordShot.exe x drag` checks hold-and-drag reordering in the layer list
+  `AbleChordShot.exe x drag` checks hold-and-drag reordering in the layer list;
+  `AbleChordShot.exe x multirt` runs Multi mode in a real processor and checks for audio-thread allocations
 
 > The plugin used to be called MidiPulse. Its plugin ID is unchanged, so Live Sets saved with MidiPulse still open.
