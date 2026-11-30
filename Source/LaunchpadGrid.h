@@ -5,6 +5,7 @@
 //  right column 100..107 from the bottom (not confirmed against Novation's note chart).
 // Same mouse/keyboard rules as the keyboard view; mouse wheel on a selected pad nudges velocity.
 #include "KeyModel.h"
+#include "LaunchpadPalette.h"
 
 class LaunchpadGrid : public juce::Component
 {
@@ -33,6 +34,20 @@ public:
 
     int numCols() const { return 9; }
 
+    // One-line description of the current layout (shown under the grid).
+    juce::String layoutHint() const
+    {
+        switch (layout)
+        {
+            case Layout::Session: return "Session: note = 10 x row + column, scene buttons x9. Velocity = palette colour.";
+            case Layout::User2:   return "User 2: same numbers as Session; Ableton's MK2 guide lists channel 14.";
+            case Layout::Drum:    return "User 1 drum (ch 6): 36-67 | 68-99, side 100-107 (unconfirmed). Bottom-left = 36.";
+        }
+        return {};
+    }
+
+    int preferredWidth() const { return (int) (cellSize() * 9.0f) + 20; }
+
     void paint (juce::Graphics& g) override
     {
         const auto area = gridArea();
@@ -49,10 +64,8 @@ public:
                 const bool on = model.isOn (n);
                 const int v = on ? model.getVel (n) : 0;
 
-                if (on)
-                    g.setColour (accent.withMultipliedBrightness (0.45f + 0.55f * v / 127.0f));
-                else
-                    g.setColour (juce::Colour (0xff3a3f48));
+                const auto lit = ac::paletteColour (v); // what the Launchpad shows for this velocity
+                g.setColour (on ? lit : juce::Colour (0xff3a3f48));
                 if (side) g.fillEllipse (pad.reduced (cell * 0.12f));
                 else g.fillRoundedRectangle (pad, 4.0f);
 
@@ -68,7 +81,8 @@ public:
                     g.fillRoundedRectangle (pad, 4.0f);
                 }
 
-                g.setColour (on ? juce::Colours::black : juce::Colour (0xff9aa1ab));
+                g.setColour (on ? (lit.getPerceivedBrightness() > 0.55f ? juce::Colours::black : juce::Colours::white)
+                                : juce::Colour (0xff9aa1ab));
                 g.setFont (juce::FontOptions (juce::jmin (11.0f, cell * 0.32f)));
                 if (on)
                 {
@@ -80,17 +94,6 @@ public:
                     g.drawText (juce::String (n), pad, juce::Justification::centred);
             }
 
-        // legend to the right of the grid
-        g.setColour (juce::Colour (0xff7d848f));
-        g.setFont (juce::FontOptions (12.0f));
-        auto legend = juce::Rectangle<float> (area.getRight() + 24.0f, area.getY(), (float) getWidth() - area.getRight() - 30.0f, area.getHeight());
-        const juce::String text = layout == Layout::Session
-            ? "Session / Programmer layout\n\nnote = 10 x row + column\n(row 1 = bottom, column 1 = left)\nRound pads on the right = scene buttons (x9)\n\nPad: note number / velocity\nOn the Launchpad, velocity = colour index."
-            : layout == Layout::User2
-            ? "User 2 layout\n\nSame note numbers as Session:\nnote = 10 x row + column, scene buttons x9.\nAbleton's MK2 guide lists User 2 on MIDI channel 14.\n\nPad: note number / velocity\nOn the Launchpad, velocity = colour index."
-            : "User 1 (drum) layout, MIDI channel 6\n\nLeft half 36-67, right half 68-99,\n4 notes per row, counting upward.\nRound buttons on the right: 100-107 from the\nbottom (not confirmed - check it).\n\nPad: note number / velocity\nOn the Launchpad, velocity = colour index.\n\nCheck against your device with MIDI Monitor:\nbottom-left pad should read 36 (C1).";
-        g.drawFittedText (text + "\n\nKeys: 0-9 type velocity, Up/Down +-1 (Shift +-10),\nLeft/Right next pad, Delete removes.",
-                          legend.toNearestInt(), juce::Justification::topLeft, 20);
     }
 
     void mouseDown (const juce::MouseEvent& e) override

@@ -3,6 +3,7 @@
 #include "KeyboardSelector.h"
 #include "LaunchpadGrid.h"
 #include "LayerList.h"
+#include "ColourPicker.h"
 
 class AbleChordEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
@@ -56,6 +57,8 @@ private:
     KeyModel keyModel;
     KeyboardSelector keyboard { keyModel };
     LaunchpadGrid grid { keyModel };
+    ColourPanel colours;
+    int colourFocus = -2;
     juce::Viewport keyView;
     juce::ComboBox viewBox, layoutBox;
     juce::Label focusLbl;

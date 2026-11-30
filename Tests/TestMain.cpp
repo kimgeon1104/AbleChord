@@ -4,6 +4,7 @@
 #include "LaunchpadGrid.h"
 #include "TrackBus.h"
 #include "MacroPresets.h"
+#include "LaunchpadPalette.h"
 #include <cstdio>
 
 namespace
@@ -275,6 +276,16 @@ int main()
         check (applied[b] == 3 && applied[c] == 2 && applied[a] == 1, "Layers: reorder sets each plugin's Layer (top = N)");
         check (m.size() == 3 && m[0].id == b && m[1].id == c && m[2].id == a, "Layers: membersOf lists top layer first");
         for (int id : { a, b, c }) { bus.unregisterInstance (id); bus.track (100).setMember (id, 0, false); }
+    }
+    // 12c) Launchpad palette mapping
+    {
+        check (ac::nearestPaletteIndex (juce::Colours::red) == 5 && ac::nearestPaletteIndex (juce::Colours::white) == 3,
+               "Palette: pure red -> #5, white -> #3");
+        int roundTrip = 0;
+        for (int i = 1; i < 128; ++i)
+            roundTrip += ac::paletteColour (ac::nearestPaletteIndex (ac::paletteColour (i))) == ac::paletteColour (i);
+        check (roundTrip == 127, "Palette: every palette colour maps back to an identical colour");
+        check (ac::nearestPaletteIndex (juce::Colours::black) != 0, "Palette: never picks 0 (off)");
     }
     // 13) Macro presets
     {

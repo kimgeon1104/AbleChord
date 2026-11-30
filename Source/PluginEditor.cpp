@@ -140,6 +140,13 @@ AbleChordEditor::AbleChordEditor (AbleChordProcessor& p) : AudioProcessorEditor 
     keyView.setScrollBarThickness (10);
     addAndMakeVisible (keyView);
     addChildComponent (grid);
+    addChildComponent (colours);
+    colours.onPick = [this] (int idx) { keyModel.setFocusedVel (idx); };
+    colours.onApplyAll = [this] (int idx) {
+        for (int n = 0; n < mp::kNumKeys; ++n)
+            if (proc.getKeyVel (n) > 0) proc.setKeyVel (n, idx);
+        keysChanged();
+    };
 
     viewBox.addItemList ({ "Keyboard", "Launchpad" }, 1);
     viewBox.onChange = [this] { setView (viewBox.getSelectedItemIndex()); };
@@ -275,7 +282,8 @@ void AbleChordEditor::updateKeyInfo()
     keyInfo.setText (txt, juce::dontSendNotification);
 
     if (grid.isVisible())
-        modeHint.setText ("Launchpad view: pads map to note numbers; " + juce::String (rel ? "Relative mode shifts them by (key - C2)!" : "use Absolute pitch mode"),
+        modeHint.setText (rel ? juce::String ("Relative pitch mode shifts every pad: use Absolute with the Launchpad view")
+                              : grid.layoutHint(),
                           juce::dontSendNotification);
     else
     modeHint.setText (rel ? "Relative: output = input + (key - C2)   [blue = C2 ref, green = input]"
@@ -290,6 +298,7 @@ void AbleChordEditor::setView (int view)
     viewBox.setSelectedItemIndex (view, juce::dontSendNotification);
     keyView.setVisible (view == 0);
     grid.setVisible (view == 1);
+    colours.setVisible (view == 1);
     layoutBox.setVisible (view == 1);
     updateKeyInfo();
 }
@@ -322,6 +331,12 @@ void AbleChordEditor::keysChanged()
     if (! velEdit.hasKeyboardFocus (false))
         velEdit.setText (on ? juce::String (proc.getKeyVel (f)) : juce::String(), juce::dontSendNotification);
     velEdit.setEnabled (on);
+    const int v = on ? proc.getKeyVel (f) : 0;
+    if (f != colourFocus || v != colours.getIndex()) // don't snap the wheel while it is being dragged
+    {
+        colours.showIndex (v);
+        colourFocus = f;
+    }
     keyboard.repaint();
     grid.repaint();
     updateKeyInfo();
@@ -512,7 +527,8 @@ void AbleChordEditor::resized()
 
     const juce::Rectangle<int> area (20, y + 30, kMainW - 40, kAreaH);
     keyView.setBounds (area.withHeight (KeyboardSelector::kLaneH + KeyboardSelector::kWhiteH + 10));
-    grid.setBounds (area);
+    grid.setBounds (area.withWidth (330));
+    colours.setBounds (area.withTrimmedLeft (346).withTrimmedRight (4).reduced (0, 2));
     keyInfo.setBounds (20, area.getBottom() + 2, (kMainW - 40) / 2, 18);
     modeHint.setBounds (kMainW / 2, area.getBottom() + 2, kMainW / 2 - 20, 18);
 
