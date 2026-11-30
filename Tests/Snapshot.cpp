@@ -121,6 +121,64 @@ int main (int argc, char** argv)
         return ok ? 0 : 1;
     }
 
+    // bench: average processBlock time for a few heavy setups (512 samples @ 48 kHz = 10.67 ms budget)
+    if (args.contains ("bench"))
+    {
+        auto bench = [] (const char* label, std::function<void (AbleChordProcessor&)> setup, int heldKeys) {
+            AbleChordProcessor m;
+            m.prepareToPlay (48000.0, 512);
+            setup (m);
+            juce::AudioBuffer<float> audio (2, 512);
+            const int blocks = 4000;
+            double total = 0, worst = 0;
+            int events = 0;
+            for (int blk = 0; blk < blocks; ++blk)
+            {
+                juce::MidiBuffer buf;
+                buf.ensureSize (8192);
+                if (blk == 1)
+                    for (int k = 0; k < heldKeys; ++k) buf.addEvent (juce::MidiMessage::noteOn (1, 40 + k, (juce::uint8) 100), k);
+                const auto t0 = juce::Time::getHighResolutionTicks();
+                m.processBlock (audio, buf);
+                const double us = juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - t0) * 1e6;
+                events += buf.getNumEvents();
+                if (blk > 10) { total += us; worst = juce::jmax (worst, us); }
+            }
+            const double avg = total / (blocks - 11);
+            std::printf ("%-46s avg %7.2f us  worst %8.2f us  (%.3f%% of the block)  %d MIDI events\n", label, avg, worst,
+                         avg / 10666.7 * 100.0, events);
+        };
+        auto set = [] (AbleChordProcessor& m, const char* id, float v) { auto* prm = m.apvts.getParameter (id); prm->setValueNotifyingHost (prm->convertTo0to1 (v)); };
+
+        bench ("Plain Always, 1/64 free 100 Hz, 24 keys", [&] (AbleChordProcessor& m) {
+            set (m, "mode", 2); set (m, "sync", 0); set (m, "rateHz", 100);
+            m.clearKeys(); for (int k = 0; k < 24; ++k) m.setKeyVel (36 + k * 3, 90);
+        }, 0);
+        bench ("Plain Relative, poly 8 keys held, 24 keys", [&] (AbleChordProcessor& m) {
+            set (m, "pitchMode", 1); set (m, "sync", 0); set (m, "rateHz", 100);
+            m.clearKeys(); for (int k = 0; k < 24; ++k) m.setKeyVel (36 + k, 90);
+        }, 8);
+        bench ("Multi 16 layers x 16 keys, Poly 16 voices", [&] (AbleChordProcessor& m) {
+            set (m, "sync", 0); set (m, "rateHz", 100); set (m, "multi", 1);
+            pt::Pattern p; p.length = 64; p.mode = pt::PlayMode::TriggerPoly; p.loop = true;
+            for (int li = 0; li < 16; ++li)
+            {
+                pt::Layer l; for (int k = 0; k < 16; ++k) l.keyVel[(size_t) (11 + li * 5 + k) % 128] = (juce::uint8) (5 + li);
+                for (int st = li % 2; st < 64; st += 2) l.fill (st, st, l.newId());
+                p.layers.push_back (l);
+            }
+            m.setPattern (p);
+        }, 16);
+        bench ("Multi GIF-style animation, 128 pads every step", [&] (AbleChordProcessor& m) {
+            set (m, "sync", 0); set (m, "rateHz", 100); set (m, "multi", 1); set (m, "mode", 2);
+            pt::Pattern p; p.length = 256; pt::Layer l; l.makeAnim();
+            for (int st = 0; st < 256; ++st) for (int n = 0; n < 128; ++n) l.frames[(size_t) st][(size_t) n] = (juce::uint8) (1 + (st + n) % 127);
+            p.layers = { l };
+            m.setPattern (p);
+        }, 0);
+        return 0;
+    }
+
     if (args.contains ("multirt"))
     {
         // Real processor in Multi mode: pattern notes come out, no allocation after warm-up.

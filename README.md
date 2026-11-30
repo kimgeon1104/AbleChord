@@ -223,6 +223,7 @@ Pass `-DJUCE_DIR=<path>` to use another JUCE checkout.
   `AbleChordShot.exe x drag` checks hold-and-drag reordering in the layer list;
   `AbleChordShot.exe x multirt` runs Multi mode in a real processor and checks for audio-thread allocations;
   `AbleChordShot.exe x gifdump in.gif outDir` writes every decoded GIF frame as PNG;
-  `AbleChordShot.exe x macroswitch` checks that a key pressed just before a macro preset switch starts the pattern
+  `AbleChordShot.exe x macroswitch` checks that a key pressed just before a macro preset switch starts the pattern;
+  `AbleChordShot.exe x bench` measures processBlock time for a few heavy setups
 
 > The plugin used to be called MidiPulse. Its plugin ID is unchanged, so Live Sets saved with MidiPulse still open.

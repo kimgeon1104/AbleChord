@@ -220,4 +220,5 @@ JUCE는 `../LoopbackMixer/JUCE`가 있으면 그것을 쓰고, 없으면 configu
   `AbleChordShot.exe x drag`: 레이어 목록의 홀드 후 드래그 점검.
   `AbleChordShot.exe x multirt`: 실제 프로세서로 Multi 모드를 돌려 오디오 스레드 할당 점검.
   `AbleChordShot.exe x gifdump in.gif outDir`: 디코딩한 GIF 프레임을 PNG로 저장.
-  `AbleChordShot.exe x macroswitch`: 매크로 프리셋 전환 직전에 누른 키로 패턴이 바로 시작되는지 점검
+  `AbleChordShot.exe x macroswitch`: 매크로 프리셋 전환 직전에 누른 키로 패턴이 바로 시작되는지 점검.
+  `AbleChordShot.exe x bench`: 무거운 설정 몇 가지에서 processBlock 처리 시간 측정
