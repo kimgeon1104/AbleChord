@@ -55,11 +55,12 @@ int main (int argc, char** argv)
         b.clearKeys(); b.setKeyVel (60, 100); b.setKeyVel (64, 70);
         set (a, "regTrack", 1); set (a, "layer", 1);
         set (b, "regTrack", 1); set (b, "layer", 2);
+        set (a, "outMode", 2); // Off: A only feeds the track
         set (c, "outMode", 1); set (c, "outTrack", 1);
         c.clearKeys(); c.setKeyVel (90, 127); // C's own notes must not appear
 
         std::map<int, int> lastVel;
-        int ons = 0, own = 0;
+        int ons = 0, own = 0, aOut = 0;
         juce::AudioBuffer<float> audio (2, 512);
         for (int blk = 0; blk < 40; ++blk)
         {
@@ -67,6 +68,7 @@ int main (int argc, char** argv)
             {
                 juce::MidiBuffer m;
                 p->processBlock (audio, m);
+                if (p == &a) aOut += m.getNumEvents();
                 if (p == &c)
                     for (const auto e : m)
                         if (e.getMessage().isNoteOn())
@@ -78,9 +80,9 @@ int main (int argc, char** argv)
             }
             juce::Thread::sleep (11); // let the round clock advance (512 @ 48k = 10.7 ms)
         }
-        const bool ok = ons > 0 && own == 0 && lastVel[60] == 100 && lastVel[62] == 20 && lastVel[64] == 70;
-        std::printf ("[%s] bus integration: %d note-ons, vel60=%d vel62=%d vel64=%d own=%d\n", ok ? "PASS" : "FAIL", ons,
-                     lastVel[60], lastVel[62], lastVel[64], own);
+        const bool ok = ons > 0 && own == 0 && aOut == 0 && lastVel[60] == 100 && lastVel[62] == 20 && lastVel[64] == 70;
+        std::printf ("[%s] bus integration: %d note-ons, vel60=%d vel62=%d vel64=%d own=%d, A(off) output events=%d\n",
+                     ok ? "PASS" : "FAIL", ons, lastVel[60], lastVel[62], lastVel[64], own, aOut);
         return ok ? 0 : 1;
     }
 

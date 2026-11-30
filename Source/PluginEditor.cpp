@@ -92,7 +92,7 @@ AbleChordEditor::AbleChordEditor (AbleChordProcessor& p) : AudioProcessorEditor 
         regTrackBox.addItem ("Track " + juce::String (t), t + 1);
         outTrackBox.addItem ("Track " + juce::String (t), t);
     }
-    outModeBox.addItemList ({ "Local", "Global" }, 1);
+    outModeBox.addItemList ({ "Local", "Global", "Off" }, 1);
     for (auto* c : { &regTrackBox, &outModeBox, &outTrackBox })
         addAndMakeVisible (*c);
     regTrackAtt = std::make_unique<ComboAtt> (proc.apvts, "regTrack", regTrackBox);
@@ -358,13 +358,17 @@ void AbleChordEditor::refreshTracks()
 {
     auto& bus = ac::GlobalBus::get();
     const int reg = (int) proc.apvts.getRawParameterValue ("regTrack")->load();
-    const bool global = proc.apvts.getRawParameterValue ("outMode")->load() > 0.5f;
+    const int outMode = juce::roundToInt (proc.apvts.getRawParameterValue ("outMode")->load());
+    const bool global = outMode == 1, off = outMode == 2;
     const int out = (int) proc.apvts.getRawParameterValue ("outTrack")->load();
     regInfo.setText (reg > 0 ? "Publishes its notes to Track " + juce::String (reg) : juce::String ("Not registered: notes stay local"),
                      juce::dontSendNotification);
     outInfo.setText (global ? "Outputs Track " + juce::String (out) + " merged (1 block late)"
+                     : off  ? (reg > 0 ? juce::String ("Output off: only feeds Track ") + juce::String (reg)
+                                       : juce::String ("Output off and not registered: no effect"))
                             : juce::String ("Outputs this plugin's own notes"),
                      juce::dontSendNotification);
+    outInfo.setColour (juce::Label::textColourId, off && reg == 0 ? kAccent : kDim);
     outTrackBox.setEnabled (global);
 
     // Sidebar shows the track this plugin is registered to, else the one it outputs.

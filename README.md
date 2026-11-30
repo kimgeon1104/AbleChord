@@ -123,6 +123,7 @@ AbleChord has 128 **global tracks** shared by every AbleChord in the Live Set (t
 | Layer | Priority on that track (higher wins). Set it in the **Layers** list; it is also a host parameter (1-64). |
 | Output: Local | Outputs this plugin's own notes (default). |
 | Output: Global + Track | Outputs the merged notes of the chosen global track instead of its own. |
+| Output: Off | Outputs nothing. Use it for a plugin that only feeds its registered track. |
 
 The **sidebar on the right** holds these controls and, below them, the **Layers** list: one card per plugin on this plugin's registered track
 (or, if it isn't registered, the track it outputs), top card = highest layer, this plugin outlined.
@@ -136,7 +137,7 @@ Merging rules:
 - Live processes plugins in parallel, so the merged output is **one audio block late** (2-12 ms depending on buffer size).
 - A plugin that is removed, turned off or registered elsewhere releases its notes on the track.
 
-Example: three AbleChords. A (layer 1) and B (layer 2) both register to track 1, C outputs Global / track 1.
+Example: three AbleChords. A (layer 1) and B (layer 2) both register to track 1 with Output = Off, C outputs Global / track 1.
 One receiving Live track takes *MIDI From* C and sends it to the Launchpad, so pads lit by both A and B show B's colour.
 
 ### Tempo sync details

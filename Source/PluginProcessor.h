@@ -73,6 +73,7 @@ private:
     void updateMembership (bool active);
     void trackLocal (const juce::MidiBuffer&);    // remember what the local output left sounding
     void flushLocal (juce::MidiBuffer&, int pos);
+    void flushOutput (juce::MidiBuffer&, int pos); // note-offs for the current output mode
 
     std::array<std::atomic<int>, mp::kNumKeys> keyVel;
 
@@ -86,7 +87,8 @@ private:
     const int busId = ac::GlobalBus::get().newId();
     ac::TrackConsumer consumer;
     int curRegTrack = 0, curLayer = 0, curOutTrack = 0;
-    bool curGlobal = false;
+    enum class OutMode { Local = 0, Global = 1, Off = 2 };
+    OutMode curMode = OutMode::Local;
     std::array<juce::uint8, 128> localSounding {}; // channel of locally sounding note, 0 = off
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AbleChordProcessor)

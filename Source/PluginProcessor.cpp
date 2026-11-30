@@ -181,7 +181,7 @@ APVTS::ParameterLayout AbleChordProcessor::createLayout()
         ParameterID { "regTrack", 1 }, "Register Track", 0, ac::kNumTracks, 0,
         AudioParameterIntAttributes().withStringFromValueFunction ([] (int v, int) { return v == 0 ? String ("Off") : String (v); })));
     l.add (std::make_unique<AudioParameterInt> (ParameterID { "layer", 1 }, "Layer", 1, ac::kMaxLayer, 1));
-    l.add (std::make_unique<AudioParameterChoice> (ParameterID { "outMode", 1 }, "Output", StringArray { "Local", "Global" }, 0));
+    l.add (std::make_unique<AudioParameterChoice> (ParameterID { "outMode", 1 }, "Output", StringArray { "Local", "Global", "Off" }, 0));
     l.add (std::make_unique<AudioParameterInt> (ParameterID { "outTrack", 1 }, "Output Track", 1, ac::kNumTracks, 1));
     return l;
 }
@@ -235,6 +235,12 @@ void AbleChordProcessor::trackLocal (const juce::MidiBuffer& m)
     }
 }
 
+void AbleChordProcessor::flushOutput (juce::MidiBuffer& out, int pos)
+{
+    if (curMode == OutMode::Global) consumer.flush (out, pos);
+    else if (curMode == OutMode::Local) flushLocal (out, pos);
+}
+
 void AbleChordProcessor::flushLocal (juce::MidiBuffer& out, int pos)
 {
     for (int n = 0; n < 128; ++n)
@@ -280,20 +286,20 @@ void AbleChordProcessor::processBlock (juce::AudioBuffer<float>& audio, juce::Mi
     if (curRegTrack > 0 && ! midi.isEmpty())
         bus.track (curRegTrack).publish (round, busId, curLayer, midi);
 
-    // Output: local notes, or the layered merge of a global track (one block late).
-    const bool global = raw (apvts, "outMode") > 0.5f;
+    // Output: local notes, the layered merge of a global track (one block late), or nothing
+    // (Off: the plugin only feeds its registered track).
+    const auto mode = (OutMode) juce::jlimit (0, 2, (int) raw (apvts, "outMode"));
     const int outTrack = (int) raw (apvts, "outTrack");
     juce::MidiBuffer out;
-    if (global != curGlobal || (global && outTrack != curOutTrack))
+    if (mode != curMode || (mode == OutMode::Global && outTrack != curOutTrack))
     {
-        if (curGlobal) consumer.flush (out, 0);
-        else flushLocal (out, 0);
-        curGlobal = global;
+        flushOutput (out, 0); // release whatever the previous output left sounding
+        curMode = mode;
         curOutTrack = outTrack;
     }
-    if (global)
+    if (mode == OutMode::Global)
         consumer.consume (bus.track (outTrack), round, numSamples, out);
-    else
+    else if (mode == OutMode::Local)
     {
         trackLocal (midi);
         out.addEvents (midi, 0, numSamples, 0);
@@ -312,9 +318,8 @@ void AbleChordProcessor::processBlockBypassed (juce::AudioBuffer<float>& audio, 
     {
         // flush sounding notes once, leave the global track, then pass input through untouched
         juce::MidiBuffer offs;
-        if (curGlobal) consumer.flush (offs, 0);
-        else flushLocal (offs, 0);
-        curGlobal = false;
+        flushOutput (offs, 0);
+        curMode = OutMode::Local;
         updateMembership (false);
         engine.reset();
         midi.addEvents (offs, 0, -1, 0);
