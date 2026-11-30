@@ -73,3 +73,8 @@ target_sources(AbleChordShot PRIVATE Tests/Snapshot.cpp Source/PluginProcessor.c
 target_include_directories(AbleChordShot PRIVATE Source)
 target_compile_definitions(AbleChordShot PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_MODAL_LOOPS_PERMITTED=1 JucePlugin_Name="AbleChord")
 target_link_libraries(AbleChordShot PRIVATE juce::juce_audio_utils juce::juce_recommended_config_flags)
+
+# Debug info for the check tool so allocation call stacks can be symbolised.
+target_compile_options(AbleChordShot PRIVATE /Zi)
+target_link_options(AbleChordShot PRIVATE /DEBUG)
+target_link_libraries(AbleChordShot PRIVATE dbghelp)

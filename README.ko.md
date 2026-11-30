@@ -43,6 +43,7 @@ Live에는 VST용 "MIDI 이펙트" 슬롯이 없다. 그래서 AbleChord는 **�
 | Pitch Mode: Absolute | 입력 음높이는 무시한다. 입력 신호가 들어오면 건반에서 선택한 음을 그대로 출력한다. |
 | Pitch Mode: Relative | 기준 입력값은 **C2**다. 선택한 건반이 C2에서 떨어진 만큼(+/−) 입력 노트를 옮겨서 출력한다. 예를 들어 C2, E2, G2(0, +4, +7)를 선택하고 D3를 치면 D3, F#3, A3가 나간다. 입력이 아직 없으면 C2를 입력으로 간주한다. |
 | Poly input | 켜면(기본값) 누르고 있는 모든 키가 입력이 된다. Relative 모드에서는 키마다 선택한 건반을 그 키 기준으로 옮겨서 낸다(패드 2개 = 코드 2개). 동작 중에 누른 키는 바로 합류하고, 뗀 키는 빠진다. Multi Hold에서는 키마다 패턴이 따로 돈다. 끄면 마지막 키 하나만 쓴다. |
+| Short tap = 1 hit | 기본값 Off. 첫 타격 전에 뗀 키(Tempo Sync에서 Retrigger Off, 또는 그리드를 기다리는 Multi)도 뗀 순간 한 번은 친다. |
 | In-Vel Wt | 입력 velocity를 반영하는 비율이다. 0%면 Key의 velocity를 고정으로 쓴다. 100%면 `건반 vel × 입력 vel / 127`로 건반 간 비율을 유지한 채 세기를 따라간다. |
 
 Release 모드 조합:
@@ -125,6 +126,9 @@ KEYS 툴바의 **Multi**를 켜면 일반 트리거 모드 대신 패턴을 재�
 - **재생 모드**: *Hold*는 키를 누르는 동안 재생하고 떼면 멈춘다. *Trigger Mono*는 키를 떼도 한 번은 끝까지 재생한다(다시 누르면 처음부터).
   *Trigger Poly*는 누를 때마다 독립된 재생을 시작한다. *Loop while held*를 켜면 끝에 도달했을 때 키를 아직 누르고 있으면 처음부터 다시 돈다.
   끄면 한 번 돌고 멈춘다.
+- **시작 싱크**(패턴 툴바, Tempo Sync + Live 재생 중일 때 동작. 아니면 누른 순간 시작):
+  *Start on press*(기본값)는 바로 시작, *Start on next step*은 Live 그리드의 다음 스텝에서 시작,
+  *Lock to song*은 패턴 위치가 송 포지션을 따라가므로 마디 중간에 누르면 그 스텝부터 들어가고 항상 마디와 위상이 맞는다.
 - **Multi에서의 Trigger 패널**: 위의 재생 모드는 Mode가 *Hold*일 때 적용된다. *Always*는 입력 없이 패턴을 계속 반복한다
   (Absolute: 항상 같은 키, Relative: 마지막 입력 기준으로 옮김, 입력 전에는 C2 기준). *Release + Latch*: 누르면 (다시) 시작하고,
   떼도 다음 입력까지 반복한다. *Fire on Release*: 떼면 한 번 재생하고, Latch까지 켜면 뗀 순간부터 다음에 누를 때까지 반복한다.
@@ -214,11 +218,13 @@ JUCE는 `../LoopbackMixer/JUCE`가 있으면 그것을 쓰고, 없으면 configu
 
 > 이전 이름은 MidiPulse다. 플러그인 ID는 그대로 유지했으므로 MidiPulse로 저장한 Live 세트도 그대로 열린다.
 
-- `build/AbleChordTest_artefacts/Release/AbleChordTest.exe`: 타이밍 엔진 오프라인 테스트(87개)
+- `build/AbleChordTest_artefacts/Release/AbleChordTest.exe`: 타이밍 엔진 오프라인 테스트(100개)
 - `build/AbleChordShot_artefacts/Release/AbleChordShot.exe out.png [rel] [lp] [drum]`: UI 스냅샷 렌더.
   `AbleChordShot.exe x bus`: 인스턴스 3개로 전역 트랙 통합 점검.
   `AbleChordShot.exe x drag`: 레이어 목록의 홀드 후 드래그 점검.
   `AbleChordShot.exe x multirt`: 실제 프로세서로 Multi 모드를 돌려 오디오 스레드 할당 점검.
   `AbleChordShot.exe x gifdump in.gif outDir`: 디코딩한 GIF 프레임을 PNG로 저장.
   `AbleChordShot.exe x macroswitch`: 매크로 프리셋 전환 직전에 누른 키로 패턴이 바로 시작되는지 점검.
-  `AbleChordShot.exe x bench`: 무거운 설정 몇 가지에서 processBlock 처리 시간 측정
+  `AbleChordShot.exe x bench`: 무거운 설정 몇 가지에서 processBlock 처리 시간 측정.
+  `AbleChordShot.exe x fuzz` / `x fuzzbus`: 실제 프로세서에 무작위 입력 폭주와 무작위 설정을 넣고, 출력의 중복 note-on,
+  짝 없는 note-off, 시간 순서, 뗀 뒤 남는 노트, 오디오 스레드 할당, 블록 처리 시간을 점검

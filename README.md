@@ -42,6 +42,7 @@ and another track picks up the MIDI it generates.
 | Pitch Mode: Absolute | Input pitch is ignored. Any input triggers the selected keys exactly as chosen. |
 | Pitch Mode: Relative | The reference input is **C2**. Each selected key's distance from C2 (+/−) is applied to the input note. Select C2, E2, G2 (0, +4, +7) and play D3 to get D3, F#3, A3. Before any input arrives, C2 is used as the input. |
 | Poly input | On (default): every held key is an input. In Relative mode each held key plays the selected keys shifted from it (two pads = two chords; a key pressed while running joins at once, a released key drops out). In Multi Hold every key runs its own pattern voice. Off: only the last key counts. |
+| Short tap = 1 hit | Off by default. A key released before its first hit (Retrigger off with Tempo Sync, or Multi waiting for the grid) still plays one hit at the release. |
 | In-Vel Wt | How much input velocity counts. 0%: each key's own velocity, fixed. 100%: `key vel × input vel / 127`, so the balance between keys is kept while following how hard you play. |
 
 Release mode combinations:
@@ -125,6 +126,10 @@ Tick **Multi** in the KEYS toolbar to play a pattern instead of the plain trigge
 - **Play modes**: *Hold* plays while a key is held and stops when it is released; *Trigger Mono* plays to the end once even if the key
   is released (a new press restarts it); *Trigger Poly* starts an independent run for every press. *Loop while held* starts over at the
   end while the key is still held; without it the pattern stops after one pass.
+- **Start sync** (pattern toolbar, needs Tempo Sync with Live playing; otherwise patterns start on the press):
+  *Start on press* (default) starts at once; *Start on next step* waits for the next step of Live's grid;
+  *Lock to song* makes the pattern position follow the song position, so pressing mid-bar enters the pattern at that
+  step and every run stays in phase with the bar.
 - **Trigger panel in Multi**: the play mode above applies when Mode is *Hold*. *Always* loops the pattern without any input
   (Absolute: always the same keys; Relative: shifted from the last input, C2 before any). *Release + Latch*: a press (re)starts
   it and it keeps looping after release until the next press. *Fire on Release*: releasing plays it once; with Latch it loops from
@@ -217,13 +222,16 @@ Requires Visual Studio 2022 Build Tools, CMake and Ninja.
 JUCE is taken from `../LoopbackMixer/JUCE` if it exists, otherwise JUCE 8.0.4 is downloaded at configure time.
 Pass `-DJUCE_DIR=<path>` to use another JUCE checkout.
 
-- `build/AbleChordTest_artefacts/Release/AbleChordTest.exe`: offline tests of the timing engine (87 tests)
+- `build/AbleChordTest_artefacts/Release/AbleChordTest.exe`: offline tests of the timing engine (100 tests)
 - `build/AbleChordShot_artefacts/Release/AbleChordShot.exe out.png [rel] [lp] [drum]`: renders the editor to a PNG;
   `AbleChordShot.exe x bus` runs three instances against one global track as an integration check;
   `AbleChordShot.exe x drag` checks hold-and-drag reordering in the layer list;
   `AbleChordShot.exe x multirt` runs Multi mode in a real processor and checks for audio-thread allocations;
   `AbleChordShot.exe x gifdump in.gif outDir` writes every decoded GIF frame as PNG;
   `AbleChordShot.exe x macroswitch` checks that a key pressed just before a macro preset switch starts the pattern;
-  `AbleChordShot.exe x bench` measures processBlock time for a few heavy setups
+  `AbleChordShot.exe x bench` measures processBlock time for a few heavy setups;
+  `AbleChordShot.exe x fuzz` / `x fuzzbus` drive real processors with random input storms and random settings and check
+  the output for duplicate note-ons, note-offs without a note-on, time order, notes left on after release,
+  audio-thread allocations and block time
 
 > The plugin used to be called MidiPulse. Its plugin ID is unchanged, so Live Sets saved with MidiPulse still open.

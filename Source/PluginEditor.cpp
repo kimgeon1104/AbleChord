@@ -49,6 +49,8 @@ AbleChordEditor::AbleChordEditor (AbleChordProcessor& p) : AudioProcessorEditor 
     makeToggle (thru, thruAtt, "thru", "MIDI Thru");
     makeToggle (ledHold, ledHoldAtt, "ledHold", "LED hold");
     makeToggle (polyInput, polyInputAtt, "polyInput", "Poly input");
+    makeToggle (shortTap, shortTapAtt, "shortTap", "Short tap = 1 hit");
+    shortTap.setTooltip ("A key released before its first hit (Retrigger off, or Multi waiting for the grid) still plays one hit");
     polyInput.setTooltip ("Every held key is an input: in Relative mode each key plays the shifted keys, "
                           "and in Multi Hold each key runs its own pattern. Off = last key only.");
     ledHold.setTooltip ("Repeats of an unchanged note keep sounding instead of note-off + note-on. "
@@ -744,7 +746,8 @@ void AbleChordEditor::resized()
     pitchMode.setBounds (320, y + 22, 120, 26);
     velWeight.label.setBounds (460, y - 4, 90, 18);
     velWeight.slider.setBounds (465, y + 12, 80, 76);
-    polyInput.setBounds (580, y + 22, 160, 26);
+    polyInput.setBounds (580, y + 4, 160, 24);
+    shortTap.setBounds (580, y + 34, 170, 24);
 
     // --- Clock row
     y = 182;

@@ -21,9 +21,10 @@ AbleChordProcessor::AbleChordProcessor()
     prm.gate = get ("gate");           prm.channel = get ("channel");
     prm.thru = get ("thru");           prm.retrigger = get ("retrigger");
     prm.runStopped = get ("runStopped"); prm.ledHold = get ("ledHold"); prm.multi = get ("multi"); prm.polyInput = get ("polyInput");
+    prm.patSync = get ("patSync");     prm.shortTap = get ("shortTap");
     prm.regTrack = get ("regTrack");   prm.layer = get ("layer");
     prm.outMode = get ("outMode");     prm.outTrack = get ("outTrack");
-    localBuf.ensureSize (16384);
+    mp::EventList::rawFormatOk(); // run the one-time MidiBuffer format check off the audio thread
 
     for (auto& k : keyVel) k = 0;
     keyVel[mp::kRootNote] = 100; // default: C2 selected (= input note itself in Relative mode)
@@ -98,6 +99,8 @@ void AbleChordProcessor::applySettings (const mp::Settings& s)
     set ("ledHold", s.ledHold ? 1.0f : 0.0f);
     set ("multi", s.multi ? 1.0f : 0.0f);
     set ("polyInput", s.polyInput ? 1.0f : 0.0f);
+    set ("patSync", (float) s.patSync);
+    set ("shortTap", s.shortTap ? 1.0f : 0.0f);
     for (int n = 0; n < mp::kNumKeys; ++n)
         keyVel[(size_t) n] = s.keyVel[(size_t) n];
     ++keysVersion;
@@ -228,6 +231,9 @@ APVTS::ParameterLayout AbleChordProcessor::createLayout()
     l.add (std::make_unique<AudioParameterBool> (ParameterID { "ledHold", 1 }, "LED Hold", false));
     l.add (std::make_unique<AudioParameterBool> (ParameterID { "multi", 1 }, "Multi", false));
     l.add (std::make_unique<AudioParameterBool> (ParameterID { "polyInput", 1 }, "Poly Input", true));
+    l.add (std::make_unique<AudioParameterChoice> (ParameterID { "patSync", 1 }, "Multi Start",
+                                                   StringArray { "On press", "Next grid step", "Lock to song" }, 0));
+    l.add (std::make_unique<AudioParameterBool> (ParameterID { "shortTap", 1 }, "Short Tap Hit", false));
     l.add (std::make_unique<AudioParameterInt> (ParameterID { "defaultVel", 1 }, "Default Velocity", 1, 127, 100));
 
     l.add (std::make_unique<AudioParameterInt> (
@@ -258,6 +264,8 @@ mp::Settings AbleChordProcessor::readSettings() const
     s.ledHold = prm.ledHold->load() > 0.5f;
     s.multi = prm.multi->load() > 0.5f;
     s.polyInput = prm.polyInput->load() > 0.5f;
+    s.patSync = juce::jlimit (0, 2, (int) prm.patSync->load());
+    s.shortTap = prm.shortTap->load() > 0.5f;
     for (int n = 0; n < mp::kNumKeys; ++n)
         s.keyVel[(size_t) n] = (juce::uint8) keyVel[(size_t) n].load (std::memory_order_relaxed);
     return s;
@@ -268,7 +276,7 @@ void AbleChordProcessor::prepareToPlay (double sr, int)
     sampleRate = sr;
     engine.prepare (sr);
     player.prepare (sr);
-    localBuf.ensureSize (16384);
+
 }
 
 void AbleChordProcessor::updateMembership (bool active)
@@ -322,23 +330,22 @@ void AbleChordProcessor::handOverInput (bool toMulti, const mp::Settings& s, con
     }
 }
 
-void AbleChordProcessor::trackLocal (const juce::MidiBuffer& m)
+void AbleChordProcessor::trackLocal (const mp::EventList& m)
 {
-    for (const auto e : m)
+    for (auto& e : m.list())
     {
-        const auto msg = e.getMessage();
-        if (msg.isNoteOn()) localSounding[(size_t) msg.getNoteNumber()] = (juce::uint8) msg.getChannel();
-        else if (msg.isNoteOff()) localSounding[(size_t) msg.getNoteNumber()] = 0;
+        if (e.isNoteOn()) localSounding[(size_t) e.note()] = (juce::uint8) e.channel();
+        else if (e.isNoteOff()) localSounding[(size_t) e.note()] = 0;
     }
 }
 
-void AbleChordProcessor::flushOutput (juce::MidiBuffer& out, int pos)
+void AbleChordProcessor::flushOutput (mp::EventList& out, int pos)
 {
     if (curMode == OutMode::Global) consumer.flush (out, pos);
     else if (curMode == OutMode::Local) flushLocal (out, pos);
 }
 
-void AbleChordProcessor::flushLocal (juce::MidiBuffer& out, int pos)
+void AbleChordProcessor::flushLocal (mp::EventList& out, int pos)
 {
     for (int n = 0; n < 128; ++n)
         if (localSounding[(size_t) n] > 0)
@@ -388,7 +395,7 @@ void AbleChordProcessor::processBlock (juce::AudioBuffer<float>& audio, juce::Mi
         handOverInput (curMulti, settings, t, pat); // keys already down keep working in the new engine
     }
     if (settings.multi)
-        player.process (midi, localBuf, numSamples, settings, mp::PulseEngine::stepSamplesFor (settings, t, sampleRate), pat);
+        player.process (midi, localBuf, numSamples, settings, mp::PulseEngine::stepSamplesFor (settings, t, sampleRate), pat, t);
     else
         engine.processInto (midi, localBuf, numSamples, settings, t);
     trackInput (midi, numSamples);
@@ -402,20 +409,22 @@ void AbleChordProcessor::processBlock (juce::AudioBuffer<float>& audio, juce::Mi
     // (Off: the plugin only feeds its registered track).
     const auto mode = (OutMode) juce::jlimit (0, 2, (int) prm.outMode->load());
     const int outTrack = (int) prm.outTrack->load();
-    midi.clear(); // input already consumed; the host's buffer now carries our output
+    outBuf.clear();
     if (mode != curMode || (mode == OutMode::Global && outTrack != curOutTrack))
     {
-        flushOutput (midi, 0); // release whatever the previous output left sounding
+        flushOutput (outBuf, 0); // release whatever the previous output left sounding
         curMode = mode;
         curOutTrack = outTrack;
     }
     if (mode == OutMode::Global)
-        consumer.consume (bus.track (outTrack), round, numSamples, midi);
+        consumer.consume (bus.track (outTrack), round, numSamples, outBuf);
     else if (mode == OutMode::Local)
     {
         trackLocal (localBuf);
-        midi.addEvents (localBuf, 0, numSamples, 0);
+        outBuf.addEvents (localBuf);
     }
+    midi.clear(); // input already consumed; the host's buffer now carries our output
+    outBuf.writeTo (midi);
 
     uiRunning = curMulti ? player.isRunning() : engine.isRunning();
     uiLastNote = curMulti ? player.lastInputNote() : engine.lastInputNote();
@@ -435,7 +444,7 @@ void AbleChordProcessor::processBlockBypassed (juce::AudioBuffer<float>& audio, 
         updateMembership (false);
         engine.reset();
         player.reset();
-        midi.addEvents (localBuf, 0, -1, 0);
+        localBuf.writeTo (midi);
         wasBypassed = true;
     }
 }

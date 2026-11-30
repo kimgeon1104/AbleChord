@@ -9,6 +9,7 @@
 #include "GifImport.h"
 #include "LaunchpadPalette.h"
 #include <cstdio>
+#include <random>
 
 namespace
 {
@@ -455,6 +456,175 @@ int main()
         auto r3 = play (frl, { { 0, true, 48, 100 }, { 3000, false, 48, 0 }, { 3000 + P * 2 + 100, true, 48, 100 } }, 100);
         check (velAt (r3, 48, 3000 + P + 100) == 90 && velAt (r3, 48, 3000 + P * 2 + 500) == 0,
                "Multi Fire on Release + Latch: loops from release until the next press");
+    }
+    // 9g) Fixes and timing options: double hit, bus order, Multi grid start, short tap
+    {
+        auto velAt = [] (const std::vector<Ev>& ev, int note, long long t) {
+            int v = 0;
+            for (auto& e : ev) if (e.note == note && e.t <= t) v = e.on ? e.vel : 0;
+            return v;
+        };
+        auto onsIn = [] (const std::vector<Ev>& ev, int note, long long a, long long b) {
+            int n = 0;
+            for (auto& e : ev) n += e.on && e.note == note && e.t >= a && e.t <= b;
+            return n;
+        };
+
+        // (1) poly join just before a free-clock step: one hit, not two
+        {
+            mp::PulseEngine e; e.prepare (SR);
+            auto s = base(); s.keyVel = {}; s.keyVel[48] = 100; s.pitchMode = mp::PitchMode::Relative; s.gate = 1.0f;
+            auto out = run (e, s, 30, keys ({ { 0, true, 62, 100 }, { 4700, true, 65, 100 } }));
+            check (onsIn (out, 62, 4700, 4800) == 1 && onsIn (out, 65, 4700, 4800) == 1,
+                   "Fix: poly join right before a free-clock step -> no double hit");
+            check (onsIn (out, 62, 9000, 10000) == 1, "Fix: the regular hits continue after the join");
+        }
+        // (2) consumer gets two blocks of one contributor at once: block order kept
+        {
+            auto tb = std::make_unique<ac::TrackBus>();
+            ac::TrackConsumer c; tb->setMember (1, 1, true);
+            juce::MidiBuffer m1, m2, out;
+            c.consume (*tb, 1, 512, out); out.clear();
+            m1.addEvent (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 90), 400);
+            m2.addEvent (juce::MidiMessage::noteOff (1, 60), 100);
+            m2.addEvent (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 50), 200);
+            tb->publish (2, 1, 1, m1); tb->publish (3, 1, 1, m2);
+            c.consume (*tb, 4, 512, out);
+            std::vector<int> seq; for (const auto ev : out) seq.push_back (ev.getMessage().isNoteOn() ? ev.getMessage().getVelocity() : 0);
+            check (c.soundingVel (60) == 50 && seq == std::vector<int> { 90, 0, 50 },
+                   "Fix: late blocks on a global track keep their order (on 90, off, on 50)");
+        }
+        // (3) Multi start sync against Live's grid (1/16 at 120 BPM = 6000 samples per step)
+        {
+            pt::Pattern pat; pat.length = 4; pat.mode = pt::PlayMode::Hold; pat.loop = true;
+            pt::Layer l0, l2; l0.keyVel[60] = 90; l0.fill (0, 0, l0.newId()); l2.keyVel[64] = 70; l2.fill (2, 2, l2.newId());
+            pat.layers = { l0, l2 };
+            auto c = pt::Compiled::from (pat);
+            auto play = [&] (int sync, long long pressAt, double startPpq) {
+                pt::PatternPlayer pl; pl.prepare (SR);
+                mp::Settings s; s.multi = true; s.sync = true; s.division = 10; s.patSync = sync;
+                mp::HostTime t; t.bpm = 120.0; t.playing = true; t.hasPpq = true; t.ppq = startPpq;
+                std::vector<Ev> out;
+                for (int b = 0; b < 120; ++b)
+                {
+                    juce::MidiBuffer in, o;
+                    keys ({ { pressAt, true, 50, 100 } }) ((long long) b * BS, in);
+                    pl.process (in, o, BS, s, 6000.0, c.get(), t);
+                    for (const auto m : o)
+                    {
+                        auto msg = m.getMessage();
+                        if (msg.isNoteOn() || msg.isNoteOff())
+                            out.push_back ({ (long long) b * BS + m.samplePosition, msg.isNoteOn(), msg.getNoteNumber(), msg.isNoteOn() ? msg.getVelocity() : 0 });
+                    }
+                    t.ppq += BS * 2.0 / SR; // 120 BPM: 2 quarters per second
+                }
+                return out;
+            };
+            auto free = play (0, 1000, 0.0);
+            check (velAt (free, 60, 1000) == 90, "Multi start on press: plays at the press (1000)");
+            auto next = play (1, 1000, 0.0);
+            check (velAt (next, 60, 5999) == 0 && velAt (next, 60, 6000) == 90 && velAt (next, 64, 18000) == 70,
+                   "Multi start on next step: waits for the grid (6000), then steps on the grid (18000)");
+            auto lock = play (2, 13000, 0.0); // song is in step 2 at 13000 (12000..17999)
+            check (velAt (lock, 64, 13000) == 70 && velAt (lock, 60, 13000) == 0 && velAt (lock, 60, 24000) == 90,
+                   "Multi lock to song: enters at the song's step and stays in phase (step 0 again at 24000)");
+        }
+        // (4) short tap: released before the first hit
+        {
+            auto s = base(); s.retrigger = false; s.gate = 0.5f;
+            s.sync = true; s.division = 10; // transport stopped: clock runs at 120 BPM, first hit one step (6000) after the press
+            mp::PulseEngine e1; e1.prepare (SR);
+            auto off = run (e1, s, 30, keys ({ { 0, true, 60, 100 }, { 1000, false, 60, 0 } }));
+            check (onsIn (off, 60, 0, 20000) == 0, "Short tap off (default): a tap shorter than a step plays nothing");
+            s.shortTap = true;
+            mp::PulseEngine e2; e2.prepare (SR);
+            auto on = run (e2, s, 30, keys ({ { 0, true, 60, 100 }, { 1000, false, 60, 0 } }));
+            check (onsIn (on, 60, 1000, 1000) == 1 && onsIn (on, 60, 1001, 20000) == 0, "Short tap on: exactly one hit, at the release");
+
+            pt::Pattern pat; pat.length = 4; pat.mode = pt::PlayMode::Hold;
+            pt::Layer l; l.keyVel[60] = 90; l.fill (0, 3, l.newId()); pat.layers = { l };
+            auto c = pt::Compiled::from (pat);
+            for (bool st : { false, true })
+            {
+                pt::PatternPlayer pl; pl.prepare (SR);
+                mp::Settings ms; ms.multi = true; ms.sync = true; ms.division = 10; ms.patSync = 1; ms.shortTap = st;
+                mp::HostTime t; t.bpm = 120.0; t.playing = true; t.hasPpq = true;
+                std::vector<Ev> out;
+                for (int b = 0; b < 60; ++b)
+                {
+                    juce::MidiBuffer in, o;
+                    keys ({ { 1000, true, 50, 100 }, { 2000, false, 50, 0 } }) ((long long) b * BS, in);
+                    pl.process (in, o, BS, ms, 6000.0, c.get(), t);
+                    for (const auto m : o)
+                        if (m.getMessage().isNoteOn()) out.push_back ({ (long long) b * BS + m.samplePosition, true, m.getMessage().getNoteNumber(), 90 });
+                    t.ppq += BS * 2.0 / SR;
+                }
+                const int n = (int) out.size();
+                check (st ? (n == 1 && out[0].t == 6000) : n == 0,
+                       st ? "Short tap on, Multi waiting for the grid: plays its first step at the grid (6000)"
+                          : "Short tap off, Multi waiting for the grid: a tap released before the grid plays nothing");
+            }
+        }
+    }
+    // 9h) No dropped input, no added latency: every press sounds at its own sample (random storm)
+    {
+        for (int mode = 0; mode < 3; ++mode) // plain poly Relative / plain poly + LED hold / Multi Trigger Poly
+        {
+            std::mt19937 rng (77 + mode);
+            std::vector<Ev> input;
+            std::array<bool, 128> isDown {};
+            long long t = 0;
+            for (int k = 0; k < 2000; ++k)
+            {
+                t += std::uniform_int_distribution<int> (1, 900) (rng);
+                const int n = std::uniform_int_distribution<int> (40, 80) (rng);
+                input.push_back ({ t, ! isDown[(size_t) n], n, 100 });
+                isDown[(size_t) n] = ! isDown[(size_t) n];
+            }
+            const int blocks = (int) (t / BS) + 20;
+            std::vector<Ev> out;
+            auto s = base(); s.keyVel = {}; s.keyVel[48] = 100; s.pitchMode = mp::PitchMode::Relative; s.gate = 0.5f;
+            s.ledHold = mode == 1;
+            if (mode < 2)
+            {
+                mp::PulseEngine e; e.prepare (SR);
+                out = run (e, s, blocks, keys (input));
+            }
+            else
+            {
+                pt::Pattern pat; pat.length = 4; pat.mode = pt::PlayMode::TriggerPoly;
+                pt::Layer l; l.keyVel[48] = 100; l.fill (0, 1, l.newId()); pat.layers = { l };
+                auto c = pt::Compiled::from (pat);
+                pt::PatternPlayer pl; pl.prepare (SR);
+                s.multi = true;
+                for (int b = 0; b < blocks; ++b)
+                {
+                    juce::MidiBuffer in, o;
+                    keys (input) ((long long) b * BS, in);
+                    pl.process (in, o, BS, s, 4800.0, c.get());
+                    for (const auto m : o)
+                        if (m.getMessage().isNoteOn())
+                            out.push_back ({ (long long) b * BS + m.samplePosition, true, m.getMessage().getNoteNumber(), 0 });
+                }
+            }
+            int presses = 0, answered = 0;
+            for (auto& in : input)
+            {
+                if (! in.on) continue;
+                ++presses;
+                bool hit = false, lit = false;
+                for (auto& o : out)
+                {
+                    if (o.note != in.note || o.t > in.t) continue;
+                    if (o.on && o.t == in.t) hit = true;
+                    lit = o.on; // state at the press (LED hold keeps an unchanged, still-lit note instead of re-sending it)
+                }
+                answered += (hit || (mode == 1 && lit)) ? 1 : 0;
+            }
+            const char* names[] = { "plain Relative poly", "plain Relative poly + LED hold", "Multi Trigger Poly" };
+            check (presses > 900 && answered == presses,
+                   (juce::String ("No dropped input / no latency (") + names[mode] + "): every press sounds at its own sample").toRawUTF8());
+        }
     }
     // 10) Keyboard velocity editing (KeyModel)
     {

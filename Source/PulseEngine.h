@@ -3,6 +3,7 @@
 // so the console test can drive it without a host.
 
 #include <juce_audio_basics/juce_audio_basics.h>
+#include "EventList.h"
 #include <array>
 #include <cmath>
 #include <vector>
@@ -47,6 +48,8 @@ struct Settings
     bool ledHold = false;       // repeats of an unchanged note keep sounding (no off/on), e.g. steady Launchpad LEDs
     bool multi = false;         // play the Multi pattern instead of the plain trigger modes
     bool polyInput = true;      // every held input key counts (Relative chords, one pattern voice per key)
+    int patSync = 0;            // Multi start: 0 = on press, 1 = next grid step, 2 = locked to the song position
+    bool shortTap = false;      // a press that ends before its first hit still plays one hit
     std::array<juce::uint8, kNumKeys> keyVel {}; // 0 = key not selected, else its velocity
 
     bool operator== (const Settings& o) const
@@ -55,7 +58,8 @@ struct Settings
                && std::abs (velWeight - o.velWeight) < 1.0e-4f && sync == o.sync && division == o.division
                && std::abs (rateHz - o.rateHz) < 1.0e-3 && std::abs (gate - o.gate) < 1.0e-4f && channel == o.channel
                && thru == o.thru && retrigger == o.retrigger && runWhenStopped == o.runWhenStopped && ledHold == o.ledHold
-               && multi == o.multi && polyInput == o.polyInput && keyVel == o.keyVel;
+               && multi == o.multi && polyInput == o.polyInput && patSync == o.patSync && shortTap == o.shortTap
+               && keyVel == o.keyVel;
     }
     bool operator!= (const Settings& o) const { return ! (*this == o); }
 };
@@ -77,7 +81,6 @@ public:
         held.reserve (kNumKeys);    // never grow on the audio thread
         chord.reserve (kNumKeys);
         active.reserve (kNumKeys * 2);
-        scratchOut.ensureSize (16384);
         reset();
     }
 
@@ -86,6 +89,7 @@ public:
         held.clear();
         active.clear();
         running = false;
+        pressPending = false;
         freeCountdown = 0.0;
         lastGridIdx = std::numeric_limits<long long>::min();
         samplesSinceFire = 1e18;
@@ -107,13 +111,13 @@ public:
 
     // Feed an input event outside the normal block loop (used to hand held keys over when
     // switching back from Multi). Anything it triggers is written at `pos`.
-    void inject (const juce::MidiMessage& m, const Settings& s, const HostTime& t, juce::MidiBuffer& out, int pos)
+    void inject (const juce::MidiMessage& m, const Settings& s, const HostTime& t, EventList& out, int pos)
     {
         handleInput (m, pos, s, stepSamplesFor (s, t, sr), out);
     }
 
     // Note-offs for everything sounding, then reset (used when switching to Multi).
-    void flushInto (juce::MidiBuffer& out, int pos)
+    void flushInto (EventList& out, int pos)
     {
         for (auto& a : active) out.addEvent (juce::MidiMessage::noteOff (a.channel, a.note), pos);
         reset();
@@ -125,12 +129,13 @@ public:
     {
         scratchOut.clear();
         processInto (midi, scratchOut, numSamples, s, t);
-        midi.swapWith (scratchOut);
+        midi.clear();
+        scratchOut.writeTo (midi);
     }
 
     // Real-time path: reads `midi`, appends the engine output to `out` (no allocation as long as
     // `out` has room, which the caller guarantees by preallocating it).
-    void processInto (const juce::MidiBuffer& midi, juce::MidiBuffer& out, int numSamples, const Settings& s, const HostTime& t)
+    void processInto (const juce::MidiBuffer& midi, EventList& out, int numSamples, const Settings& s, const HostTime& t)
     {
 
         if (pendingAllOff)
@@ -212,8 +217,9 @@ public:
                 freeCountdown -= 1.0;
             }
 
-            // A retrigger just fired: swallow a grid tick that lands right after it.
-            if (tick && running && clockAllowed && ! (gridMode && samplesSinceFire < stepSamples * 0.5))
+            // A retrigger / poly-join just fired: swallow a tick that lands right after it, on the
+            // grid or on the free clock, so a note is never hit twice within half a step.
+            if (tick && running && clockAllowed && ! (samplesSinceFire < stepSamples * 0.5))
                 fire (i, s, stepSamples, out);
 
             samplesSinceFire += 1.0;
@@ -234,7 +240,7 @@ private:
     struct Held { int note; int vel; };
     struct Active { int note; int channel; int vel; long long remaining; };
 
-    void handleInput (const juce::MidiMessage& m, int pos, const Settings& s, double stepSamples, juce::MidiBuffer& out)
+    void handleInput (const juce::MidiMessage& m, int pos, const Settings& s, double stepSamples, EventList& out)
     {
         if (m.isNoteOn())
         {
@@ -244,6 +250,7 @@ private:
             chord.assign (held.begin(), held.end()); // capacity reserved: no allocation
             lastNote = n;
             lastVel = m.getVelocity();
+            pressPending = true; // cleared by the next hit
             const bool wasRunning = running;
             onNoteOn (pos, s, stepSamples, out);
             // Poly input: a key added while running joins at once instead of at the next step.
@@ -269,7 +276,7 @@ private:
         }
     }
 
-    void onNoteOn (int pos, const Settings& s, double stepSamples, juce::MidiBuffer& out)
+    void onNoteOn (int pos, const Settings& s, double stepSamples, EventList& out)
     {
         switch (s.mode)
         {
@@ -288,11 +295,12 @@ private:
         }
     }
 
-    void onAllReleased (int pos, const Settings& s, double stepSamples, juce::MidiBuffer& out)
+    void onAllReleased (int pos, const Settings& s, double stepSamples, EventList& out)
     {
         switch (s.mode)
         {
             case Mode::Hold:
+                if (s.shortTap && pressPending && running) fire (pos, s, stepSamples, out); // tap ended before its first hit
                 setRunning (false, pos, s, stepSamples, out);
                 break;
             case Mode::Release:
@@ -302,14 +310,17 @@ private:
                     else         fire (pos, s, stepSamples, out); // one shot on release
                 }
                 else if (! s.latch)
+                {
+                    if (s.shortTap && pressPending && running) fire (pos, s, stepSamples, out);
                     setRunning (false, pos, s, stepSamples, out); // behaves like Hold
+                }
                 break; // latch && !fireOnRelease: keep going until next input
             case Mode::Always:
                 break;
         }
     }
 
-    void setRunning (bool shouldRun, int pos, const Settings& s, double stepSamples, juce::MidiBuffer& out)
+    void setRunning (bool shouldRun, int pos, const Settings& s, double stepSamples, EventList& out)
     {
         if (shouldRun == running)
             return;
@@ -324,13 +335,14 @@ private:
         }
     }
 
-    void fire (int pos, const Settings& s, double stepSamples, juce::MidiBuffer& out)
+    void fire (int pos, const Settings& s, double stepSamples, EventList& out)
     {
         const float gate = juce::jlimit (0.01f, 1.0f, s.gate);
         auto gateSamples = (long long) juce::jmax (1.0, stepSamples * gate - 1.0);
         // LED hold at full gate: let each note outlive the step so the next hit can extend it
         // instead of re-sending it. It still ends half a step after the last hit.
-        const bool tie = s.ledHold;
+        // LED hold, or a second hit at the very same sample: unchanged notes are kept, not re-sent
+        const bool tie = s.ledHold || samplesSinceFire < 1.0;
         if (tie && gate >= 0.995f)
             gateSamples = (long long) (stepSamples * 1.5) + 1;
 
@@ -383,6 +395,7 @@ private:
             active.push_back ({ note, ch, want[(size_t) note], gateSamples });
         }
         samplesSinceFire = 0.0;
+        pressPending = false;
     }
 
     void removeHeld (int n)
@@ -392,12 +405,13 @@ private:
     }
 
     double sr = 44100.0;
-    juce::MidiBuffer scratchOut;
+    EventList scratchOut;
     std::vector<Held> held;
     std::vector<Held> chord; // keys held together most recently (kept after release for latch / one-shot)
     std::vector<Active> active;
     int lastNote = kRootNote, lastVel = 100;
     bool running = false;
+    bool pressPending = false; // a key went down and no hit has happened since
     bool pendingAllOff = false;
     double freeCountdown = 0.0;
     double samplesSinceFire = 1e18;

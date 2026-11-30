@@ -9,6 +9,11 @@
 //  Trigger Poly  : every press starts its own voice; voices overlap (most recent wins ties).
 //  Loop          : at the end, a voice whose key is still held starts over.
 //
+// Start sync (Settings::patSync, needs Tempo Sync with the transport playing; otherwise on press):
+//  0 on press | 1 next grid step: the pattern waits for the next step boundary of Live's grid |
+//  2 locked to the song: the pattern position follows the song position (pressing mid-bar enters
+//    the pattern at that step), so every voice stays in phase with Live.
+//
 // The main trigger Mode applies on top (the play modes above are used with Mode = Hold):
 //  Always               : one voice loops forever without input (Relative: shifted by the last input).
 //  Release + Latch      : a press (re)starts the pattern; it keeps looping after release until the next press.
@@ -388,7 +393,7 @@ public:
     }
 
     // Note-offs for everything sounding, then stop all voices.
-    void flushInto (juce::MidiBuffer& out, int pos)
+    void flushInto (mp::EventList& out, int pos)
     {
         for (int p = 0; p < 128; ++p)
             if (sounding[(size_t) p].ch > 0) out.addEvent (juce::MidiMessage::noteOff (sounding[(size_t) p].ch, p), pos);
@@ -411,16 +416,26 @@ public:
         return best != nullptr ? best->step : -1;
     }
 
-    void process (const juce::MidiBuffer& in, juce::MidiBuffer& out, int numSamples, const mp::Settings& s,
-                  double stepSamples, const Compiled* c)
+    void process (const juce::MidiBuffer& in, mp::EventList& out, int numSamples, const mp::Settings& s,
+                  double stepSamples, const Compiled* c, const mp::HostTime& t = {})
     {
         stepLen = juce::jmax (1.0, stepSamples);
+        curC = c;
+        curSample = 0;
+        patSync = s.patSync;
+        shortTap = s.shortTap;
+        gridOk = s.sync && t.playing && t.hasPpq;
+        q = mp::divisionQuarters (s.division);
+        blockPpq = t.ppq;
+        ppqPerSample = t.bpm / 60.0 / juce::jmax (1.0, sr);
         sync (s, c);
+        if (patSync == 2 && gridOk && c != nullptr) relock (c);
         auto it = in.cbegin();
         const auto end = in.cend();
 
         for (int i = 0; i < numSamples; ++i)
         {
+            curSample = i;
             while (it != end && (*it).samplePosition <= i)
             {
                 const auto msg = (*it).getMessage();
@@ -442,10 +457,21 @@ public:
         samplesSinceOn += numSamples;
     }
 
+    // MidiBuffer convenience (tests).
+    void process (const juce::MidiBuffer& in, juce::MidiBuffer& out, int numSamples, const mp::Settings& s,
+                  double stepSamples, const Compiled* c, const mp::HostTime& t = {})
+    {
+        scratch.clear();
+        process (in, scratch, numSamples, s, stepSamples, c, t);
+        scratch.writeTo (out);
+    }
+
     // Feed an input event without producing output yet (used to hand held keys over when
     // switching to Multi); the next process() call plays the result.
     void inject (const juce::MidiMessage& m, const mp::Settings& s, const Compiled* c)
     {
+        curC = c;
+        curSample = 0;
         sync (s, c);
         handleInput (m, c);
     }
@@ -475,6 +501,7 @@ private:
     struct Voice
     {
         bool active = false, fresh = false, latched = false; // latched: keeps looping without a held key
+        bool stopAfterFirst = false; // short tap: released before it sounded, stop after its first step
         double pos = 0.0;
         int step = -1, note = 60, vel = 100, trigNote = -1;
         juce::uint64 order = 0;
@@ -502,7 +529,44 @@ private:
         v.trigNote = note;
         v.order = ++order;
         v.latched = false;
+        v.stopAfterFirst = false;
         dirty = true;
+
+        if (! gridOk || patSync == 0 || curC == nullptr) return;
+        const double songStep = (blockPpq + curSample * ppqPerSample) / q; // song position in steps
+        if (patSync == 1)
+        {
+            const double frac = songStep - std::floor (songStep);
+            if (frac > 1.0e-6 && frac < 1.0 - 1.0e-6)
+            {
+                v.pos = -(1.0 - frac) * stepLen; // wait for the next grid step
+                v.step = -1;
+                v.fresh = false;
+            }
+        }
+        else // patSync == 2: enter the pattern where the song is
+        {
+            const double inPat = std::fmod (songStep, (double) curC->length);
+            v.pos = inPat * stepLen;
+            v.step = (int) std::floor (inPat + 1.0e-9);
+        }
+    }
+
+    // Song lock: pull every voice back onto the song position (tempo changes, loops, jumps).
+    void relock (const Compiled* c)
+    {
+        const double L = c->length * stepLen;
+        const double expected = std::fmod (blockPpq / q, (double) c->length) * stepLen;
+        for (auto& v : voices)
+        {
+            if (! v.active || v.pos < 0.0) continue;
+            double d = expected - v.pos;
+            if (d > L * 0.5) d -= L;
+            if (d < -L * 0.5) d += L;
+            if (std::abs (d) <= 1.0) continue;
+            v.pos += d;
+            if (v.pos < 0.0) v.pos += L;
+        }
     }
 
     void stopAll()
@@ -607,6 +671,7 @@ private:
                 for (auto& v : voices)
                     if (v.active && (heldCount == 0 || (polyInput && ! heldNotes[(size_t) v.trigNote])))
                     {
+                        if (shortTap && (v.step < 0 || v.fresh)) { v.stopAfterFirst = true; continue; } // let it sound once
                         v.active = false; // poly input: only the released key's voice stops
                         dirty = true;
                     }
@@ -626,7 +691,7 @@ private:
         for (auto& v : voices)
         {
             if (! v.active) continue;
-            const int step = (int) std::floor (v.pos / stepLen);
+            const int step = (int) std::floor (v.pos / stepLen + 1.0e-6); // tolerate rounding at step edges
             if (step == v.step) continue;
             dirty = true;
             if (step >= c->length)
@@ -640,6 +705,8 @@ private:
                 else
                     v.active = false;
             }
+            else if (v.stopAfterFirst && v.step >= 0)
+                v.active = false; // short tap: one step played
             else
             {
                 v.step = step;
@@ -649,7 +716,7 @@ private:
     }
 
     // Work out what every pitch should sound like now and emit the difference.
-    void resolve (int pos, juce::MidiBuffer& out, const mp::Settings& s, const Compiled* c)
+    void resolve (int pos, mp::EventList& out, const mp::Settings& s, const Compiled* c)
     {
         dirty = false;
         std::array<int, 128> rank, vel;
@@ -733,6 +800,12 @@ private:
     juce::uint64 order = 0;
     bool dirty = false;
     bool polyInput = true;
+    // start sync / short tap state for the current block
+    const Compiled* curC = nullptr;
+    int curSample = 0, patSync = 0;
+    bool shortTap = false, gridOk = false;
+    double q = 0.25, blockPpq = 0.0, ppqPerSample = 0.0;
+    mp::EventList scratch { 4096 };
     mp::Mode trig = mp::Mode::Hold;
     double samplesSinceOn = 1e12;
     bool fireOnRelease = false, latch = true;

@@ -89,6 +89,8 @@ public:
             e->setAttribute ("ledHold", s.ledHold);
             e->setAttribute ("multi", s.multi);
             e->setAttribute ("polyInput", s.polyInput);
+            e->setAttribute ("patSync", s.patSync);
+            e->setAttribute ("shortTap", s.shortTap);
             juce::StringArray keys;
             for (int n = 0; n < mp::kNumKeys; ++n)
                 if (s.keyVel[(size_t) n] > 0) keys.add (juce::String (n) + ":" + juce::String (s.keyVel[(size_t) n]));
@@ -121,6 +123,8 @@ public:
                 s.ledHold = e->getBoolAttribute ("ledHold", false);
                 s.multi = e->getBoolAttribute ("multi", false);
                 s.polyInput = e->getBoolAttribute ("polyInput", true);
+                s.patSync = juce::jlimit (0, 2, e->getIntAttribute ("patSync", 0));
+                s.shortTap = e->getBoolAttribute ("shortTap", false);
                 for (auto& part : juce::StringArray::fromTokens (e->getStringAttribute ("keys"), ",", ""))
                 {
                     const int n = part.upToFirstOccurrenceOf (":", false, false).getIntValue();

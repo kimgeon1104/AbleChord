@@ -83,9 +83,9 @@ private:
     void timerCallback() override;                // preset recall / auto-save
     void applySettings (const mp::Settings&);     // write a preset into the parameters
     void updateMembership (bool active);
-    void trackLocal (const juce::MidiBuffer&);    // remember what the local output left sounding
-    void flushLocal (juce::MidiBuffer&, int pos);
-    void flushOutput (juce::MidiBuffer&, int pos); // note-offs for the current output mode
+    void trackLocal (const mp::EventList&);      // remember what the local output left sounding
+    void flushLocal (mp::EventList&, int pos);
+    void flushOutput (mp::EventList&, int pos);  // note-offs for the current output mode
 
     std::array<std::atomic<int>, mp::kNumKeys> keyVel;
 
@@ -95,11 +95,12 @@ private:
     {
         std::atomic<float>* macro[4] {};
         std::atomic<float> *mode {}, *fireOnRelease {}, *latch {}, *pitchMode {}, *velWeight {}, *sync {}, *division {},
-            *rateHz {}, *gate {}, *channel {}, *thru {}, *retrigger {}, *runStopped {}, *ledHold {}, *multi {}, *polyInput {}, *regTrack {}, *layer {},
+            *rateHz {}, *gate {}, *channel {}, *thru {}, *retrigger {}, *runStopped {}, *ledHold {}, *multi {}, *polyInput {}, *patSync {}, *shortTap {}, *regTrack {}, *layer {},
             *outMode {}, *outTrack {};
     } prm;
 
-    juce::MidiBuffer localBuf; // engine output, preallocated in prepareToPlay
+    mp::EventList localBuf;  // engine output (preallocated, linear-time appends)
+    mp::EventList outBuf;    // what goes to the host this block
 
     mp::PulseEngine engine;
     pt::PatternPlayer player;

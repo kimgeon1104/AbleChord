@@ -9,6 +9,7 @@
 //  - Live may process plugins in any order and in parallel, so a consumer reads only what was
 //    published in earlier audio callbacks ("rounds"): merged output is exactly one block late.
 #include <juce_audio_basics/juce_audio_basics.h>
+#include "EventList.h"
 #include <array>
 #include <atomic>
 #include <functional>
@@ -48,6 +49,27 @@ public:
     int numMembers = 0;
 
     // Audio thread: append one block of note events from a contributor.
+    void publish (juce::uint64 round, int id, int layer, const mp::EventList& ev)
+    {
+        const juce::SpinLock::ScopedLockType sl (lock);
+        auto& r = records[(size_t) (nextSeq % kRecords)];
+        r.seq = nextSeq++;
+        r.round = round;
+        r.contributor = id;
+        r.layer = layer;
+        r.count = 0;
+        for (auto& e : ev.list())
+        {
+            if (! (e.isNoteOn() || e.isNoteOff()) || r.count >= kMaxEvents) continue;
+            auto& x = r.ev[(size_t) r.count++];
+            x.pos = (juce::uint16) juce::jlimit (0, 65535, e.pos);
+            x.note = (juce::uint8) e.note();
+            x.vel = (juce::uint8) (e.isNoteOn() ? e.velocity() : 0);
+            x.ch = (juce::uint8) e.channel();
+            x.on = e.isNoteOn() ? 1 : 0;
+        }
+    }
+
     void publish (juce::uint64 round, int id, int layer, const juce::MidiBuffer& midi)
     {
         const juce::SpinLock::ScopedLockType sl (lock);
@@ -216,7 +238,7 @@ public:
     }
 
     // Emit note-offs for everything currently sounding and forget all state.
-    void flush (juce::MidiBuffer& out, int pos)
+    void flush (mp::EventList& out, int pos)
     {
         for (int p = 0; p < 128; ++p)
         {
@@ -229,7 +251,7 @@ public:
     }
 
     // Merge everything published to `tb` in rounds before `round` into `out`.
-    void consume (TrackBus& tb, juce::uint64 round, int numSamples, juce::MidiBuffer& out)
+    void consume (TrackBus& tb, juce::uint64 round, int numSamples, mp::EventList& out)
     {
         scratch.clear();
         numMembers = 0;
@@ -245,7 +267,7 @@ public:
                 if (r.seq != s) continue;
                 if (r.round >= round) break; // published this round: take it next block
                 for (int i = 0; i < r.count && scratch.size() < scratch.capacity(); ++i)
-                    scratch.push_back ({ r.ev[(size_t) i], r.contributor, r.layer, (int) scratch.size() });
+                    scratch.push_back ({ r.ev[(size_t) i], r.contributor, r.layer, (int) scratch.size(), r.round });
                 lastSeq = s;
             }
         }
@@ -253,24 +275,48 @@ public:
         dropDeparted (out);
 
         // std::sort with an explicit tiebreak keeps publish order (std::stable_sort would allocate)
-        std::sort (scratch.begin(), scratch.end(), [] (auto& a, auto& b) { return a.e.pos != b.e.pos ? a.e.pos < b.e.pos : a.order < b.order; });
+        // Older rounds first (a block that arrives late must not be interleaved with a newer one),
+        // then by position, then in publish order.
+        std::sort (scratch.begin(), scratch.end(), [] (auto& a, auto& b) {
+            if (a.round != b.round) return a.round < b.round;
+            return a.e.pos != b.e.pos ? a.e.pos < b.e.pos : a.order < b.order;
+        });
         size_t i = 0;
+        int lastOut = 0;
         while (i < scratch.size())
         {
             const int pos = scratch[i].e.pos;
+            const auto rnd = scratch[i].round;
             touched.clear();
-            for (; i < scratch.size() && scratch[i].e.pos == pos; ++i)
+            for (; i < scratch.size() && scratch[i].e.pos == pos && scratch[i].round == rnd; ++i)
                 apply (scratch[i]);
+            // never go back in time: events of an older (late) block stay before newer ones
+            const int at = juce::jmax (lastOut, juce::jlimit (0, numSamples - 1, pos));
+            lastOut = at;
             for (int p : touched)
-                resolve (p, juce::jlimit (0, numSamples - 1, pos), out);
+                resolve (p, at, out);
         }
+    }
+
+    // MidiBuffer convenience (tests).
+    void consume (TrackBus& tb, juce::uint64 round, int numSamples, juce::MidiBuffer& out)
+    {
+        tmp.clear();
+        consume (tb, round, numSamples, tmp);
+        tmp.writeTo (out);
+    }
+    void flush (juce::MidiBuffer& out, int pos)
+    {
+        tmp.clear();
+        flush (tmp, pos);
+        tmp.writeTo (out);
     }
 
     // Test hooks
     int soundingVel (int pitch) const { return sounding[(size_t) pitch].ch > 0 ? sounding[(size_t) pitch].vel : 0; }
 
 private:
-    struct Item { BusEvent e; int id; int layer; int order; };
+    struct Item { BusEvent e; int id; int layer; int order; juce::uint64 round; };
     struct Holder { int id; int layer; juce::uint8 vel, ch; juce::uint64 order; bool fresh; };
     struct Sound { int id = 0; juce::uint8 vel = 0, ch = 0; };
 
@@ -299,7 +345,7 @@ private:
     }
 
     // Decide what pitch p should sound like now, and emit the difference.
-    void resolve (int p, int pos, juce::MidiBuffer& out)
+    void resolve (int p, int pos, mp::EventList& out)
     {
         auto& hs = holders[(size_t) p];
         const Holder* top = nullptr;
@@ -322,7 +368,7 @@ private:
     }
 
     // Plugins that left the track (removed, re-routed) lose their held notes.
-    void dropDeparted (juce::MidiBuffer& out)
+    void dropDeparted (mp::EventList& out)
     {
         for (int p = 0; p < 128; ++p)
         {
@@ -345,6 +391,7 @@ private:
     std::vector<Item> scratch;
     std::vector<int> touched;
     juce::uint64 lastSeq = 0, order = 0;
+    mp::EventList tmp { 4096 };
     bool primed = false;
 };
 } // namespace ac

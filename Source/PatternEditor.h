@@ -459,7 +459,11 @@ public:
             const auto m = (pt::PlayMode) juce::jmax (0, modeBox.getSelectedItemIndex());
             if (m != ctx.proc.getPattern().mode) ctx.proc.editPattern ([&] (pt::Pattern& pat) { pat.mode = m; });
         };
-        loop.setButtonText ("Loop while held");
+        loop.setButtonText ("Loop");
+        syncBox.addItemList ({ "Start on press", "Start on next step", "Lock to song" }, 1);
+        syncBox.setTooltip ("Needs Tempo Sync with Live playing. Next step: waits for Live's grid. "
+                            "Lock to song: the pattern position follows the song, so it stays in phase with the bar.");
+        syncAtt = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (p.apvts, "patSync", syncBox);
         loop.onClick = [this] {
             const bool on = loop.getToggleState();
             if (on != ctx.proc.getPattern().loop) ctx.proc.editPattern ([&] (pt::Pattern& pat) { pat.loop = on; });
@@ -513,7 +517,7 @@ public:
         hint.setColour (juce::Label::textColourId, dim);
         hint.setFont (juce::FontOptions (11.0f));
         hint.setText (defaultHint, juce::dontSendNotification);
-        for (auto* c : std::initializer_list<juce::Component*> { &modeBox, &loop, &lengthLbl, &length, &addBtn, &animBtn, &gifBtn,
+        for (auto* c : std::initializer_list<juce::Component*> { &modeBox, &loop, &syncBox, &lengthLbl, &length, &addBtn, &animBtn, &gifBtn,
                                                                  &delBtn, &info, &hint, &ruler })
             addAndMakeVisible (*c);
 
@@ -557,13 +561,15 @@ public:
     {
         auto r = getLocalBounds();
         auto top = r.removeFromTop (26);
-        title.setBounds (top.removeFromLeft (100));
-        modeBox.setBounds (top.removeFromLeft (130).reduced (0, 1));
-        top.removeFromLeft (8);
-        loop.setBounds (top.removeFromLeft (130));
-        lengthLbl.setBounds (top.removeFromLeft (44));
-        length.setBounds (top.removeFromLeft (110).reduced (0, 1));
-        top.removeFromLeft (10);
+        title.setBounds (top.removeFromLeft (92));
+        modeBox.setBounds (top.removeFromLeft (116).reduced (0, 1));
+        top.removeFromLeft (4);
+        loop.setBounds (top.removeFromLeft (60));
+        syncBox.setBounds (top.removeFromLeft (138).reduced (0, 1));
+        top.removeFromLeft (4);
+        lengthLbl.setBounds (top.removeFromLeft (40));
+        length.setBounds (top.removeFromLeft (96).reduced (0, 1));
+        top.removeFromLeft (6);
         addBtn.setBounds (top.removeFromLeft (64).reduced (0, 1));
         top.removeFromLeft (3);
         animBtn.setBounds (top.removeFromLeft (70).reduced (0, 1));
@@ -655,6 +661,8 @@ private:
     juce::Label title, lengthLbl, info, hint;
     juce::ComboBox modeBox;
     juce::ToggleButton loop;
+    juce::ComboBox syncBox;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> syncAtt;
     juce::Slider length;
     juce::TextButton addBtn { "+ Layer" }, animBtn { "+ Frames" }, gifBtn { "Import GIF" }, delBtn { "Delete layer" };
     int seenVersion = -1;
