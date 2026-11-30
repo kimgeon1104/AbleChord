@@ -3,6 +3,7 @@
 #include "PulseEngine.h"
 #include "MacroPresets.h"
 #include "TrackBus.h"
+#include "LaunchpadLayouts.h"
 
 class AbleChordProcessor : public juce::AudioProcessor, private juce::Timer
 {
@@ -69,6 +70,9 @@ public:
     void editPattern (const std::function<void (pt::Pattern&)>& fn);
     void setPattern (const pt::Pattern& p);
     std::atomic<int> patternVersion { 0 };
+
+    // Custom Launchpad layouts (message thread only; saved with the plugin state).
+    std::vector<ac::LpLayout> customLayouts;
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();

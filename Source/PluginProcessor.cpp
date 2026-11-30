@@ -404,6 +404,8 @@ void AbleChordProcessor::getStateInformation (juce::MemoryBlock& dest)
     {
         xml->addChildElement (presets.toXml().release());
         xml->addChildElement (pattern.toXml().release());
+        auto* layouts = xml->createNewChildElement ("Layouts");
+        for (auto& l : customLayouts) layouts->addChildElement (ac::layoutToXml (l).release());
         copyXmlToBinary (*xml, dest);
     }
 }
@@ -421,6 +423,11 @@ void AbleChordProcessor::setStateInformation (const void* data, int size)
                 setPattern (loaded);
                 xml->deleteAllChildElementsWithTagName ("Pattern");
             }
+            customLayouts.clear();
+            if (auto* layouts = xml->getChildByName ("Layouts"))
+                for (auto* e : layouts->getChildWithTagNameIterator ("Layout"))
+                    if ((int) customLayouts.size() < ac::kMaxCustom) customLayouts.push_back (ac::layoutFromXml (*e));
+            xml->deleteAllChildElementsWithTagName ("Layouts");
             auto state = juce::ValueTree::fromXml (*xml);
             if (state.hasProperty ("keys"))
                 keysFromString (state["keys"].toString());

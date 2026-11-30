@@ -5,6 +5,7 @@
 #include "LayerList.h"
 #include "ColourPicker.h"
 #include "PatternEditor.h"
+#include "LayoutEditor.h"
 
 class AbleChordEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
@@ -77,6 +78,17 @@ private:
     bool shownMulti = false;
     int editingLayer() const; // pattern layer the keys panel edits, or -1
     void setKeyVelRouted (int note, int vel);
+
+    // Custom Launchpad layouts
+    LayoutEditorPanel layoutEditor;
+    juce::TextButton editLayoutBtn { "Edit" };
+    int currentLayoutId = 0;   // built-in index, or ac::kCustomBase + custom index
+    bool editingLayout = false;
+    ac::LpLayout layoutFor (int id) const;
+    ac::LpLayout* customLayout();
+    void refreshLayoutBox();
+    void newCustomLayout();
+    void setLayoutEditing (bool on);
     int seenKeysVersion = -1, hoverNote = -1;
 
     // Macros & presets

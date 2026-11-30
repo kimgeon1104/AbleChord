@@ -88,14 +88,47 @@ Mode/channel details come from Novation's programmer's reference for each model.
 | S / Mini MK1-2 / original | X-Y layout (0-120) | `note = 16 x row + column`, row 0 at the **top**; scene buttons x8. Colours use `velocity = 16 x green + red + 12` (red/green 0-3). Top row is CC 104-111. |
 | S / Mini MK1-2 / original | Drum rack layout (36-107) | Same numbering as MK2 User 1, red/green colours. |
 
-**Colour picker** (Launchpad view): a hue ring with a saturation/brightness triangle and the device palette.
-A picked colour is mapped to the nearest colour the device can show; that velocity is applied to the focused pad,
-or to every selected pad with *Apply to all selected pads*. The 128-colour palette RGB values come from QLC+'s
-APC mini mk2 table (Apache-2.0), which the MK2 shares; they approximate the LEDs.
+**Colour picker / brush** (Launchpad view): a hue ring with a saturation/brightness triangle and the device palette.
+A picked colour is mapped to the nearest colour the device can show; that velocity is the **brush**.
+
+| Action | Result |
+|---|---|
+| Click / drag starting on an empty pad, or on a pad in another colour | Paint stroke: every pad touched gets the brush colour |
+| Click / drag starting on a pad already in the brush colour | Erase stroke: every pad touched is removed |
+| Right-click (drag) | Erase stroke |
+| Alt+click a lit pad | Pick its colour as the brush |
+| *Apply to all selected pads* | Every selected pad gets the brush colour |
+
+The first pad decides the stroke; pads met while dragging don't change it.
+The 128-colour palette RGB values come from QLC+'s APC mini mk2 table (Apache-2.0), which the MK2 shares; they approximate the LEDs.
+
+**Custom layouts** (Launchpad view): *Edit* next to the layout menu opens the layout editor (editing a built-in layout first
+makes a custom copy). Click a cell, then type its note (empty = no button), tick *Round button*, or use the mouse wheel.
+Set columns/rows (up to 12 x 12) and the colour scheme, number the whole grid at once (`start + column x step + row x step`,
+from the bottom-left), or start from any built-in layout. Custom layouts are listed under *Custom* in the layout menu and saved with the plugin.
 
 Use **Absolute** pitch mode with the Launchpad view, because Relative mode shifts every note.
 
 The key selection and the chosen view are saved with presets and Live Sets, but the selection is not a host parameter, so it can't be automated.
+
+### Multi (pattern)
+Tick **Multi** in the KEYS toolbar to play a pattern instead of the plain trigger modes. A pattern panel (same height as Keys) opens below.
+
+- **Layers**: up to 16. Each layer has its own key map: select a layer and the Keys panel (keyboard or Launchpad) edits that layer.
+  The top layer has the highest priority: when layers sound the same pitch at the same time, the higher layer's note (velocity) wins.
+  Double-click a name to rename it; hold a name and drag to reorder; *+ Layer* / *Delete layer*.
+- **Timeline**: 1 step = the plugin's clock interval (e.g. 1/64 at 120 BPM, or the free Rate). Drag on empty cells to draw a block,
+  drag a block to move it, drag its right edge to resize, right-click to delete. A long block holds the notes; several short blocks
+  blink (every block start re-triggers); blocks on different layers at the same time play together.
+- **Steps**: pattern length (1-256).
+- **Play modes**: *Hold* plays while a key is held and stops when it is released; *Trigger Mono* plays to the end once even if the key
+  is released (a new press restarts it); *Trigger Poly* starts an independent run for every press. *Loop while held* starts over at the
+  end while the key is still held; without it the pattern stops after one pass.
+- **Range tools**: drag on the ruler (or *All*) to select steps, then on the selected layer or all layers: *Fill*, *Clear*,
+  *Insert* (empty steps; with all layers the pattern grows), *Delete* (removes steps), *Copy*, *Paste* (at the range start),
+  *Duplicate* (right after the range). Keys: Ctrl+A, Ctrl+C, Ctrl+V, Ctrl+D, Delete, Insert, Esc.
+- Relative pitch mode, input velocity weight, channel and LED hold apply to pattern notes too. The Trigger mode, Gate and Retrigger don't.
+- Macro presets store the Multi switch and the whole pattern, and Multi output goes to global tracks like any other output.
 
 ### Clock
 | Control | What it does |
@@ -117,7 +150,7 @@ The LED at the top left lights while output is running.
 Four macro knobs (Macro 1-4, 0-127 each) are host parameters, so they can be automated or mapped to a Live Rack macro.
 Together the four values form a **preset address**:
 
-- **Store** saves every local setting (mode, clock, channel, keys ...) under the current macro values, e.g. `12/0/0/0`.
+- **Store** saves every local setting (mode, clock, channel, keys, Multi pattern ...) under the current macro values, e.g. `12/0/0/0`.
 - When the macros land on a stored combination, that preset is used immediately and the controls jump to it.
 - While a preset is active, edits are saved back into it automatically.
 - A combination with nothing stored keeps the previous settings. **Delete** removes the preset at the current combination.
@@ -171,7 +204,7 @@ Requires Visual Studio 2022 Build Tools, CMake and Ninja.
 JUCE is taken from `../LoopbackMixer/JUCE` if it exists, otherwise JUCE 8.0.4 is downloaded at configure time.
 Pass `-DJUCE_DIR=<path>` to use another JUCE checkout.
 
-- `build/AbleChordTest_artefacts/Release/AbleChordTest.exe`: offline tests of the timing engine (51 tests)
+- `build/AbleChordTest_artefacts/Release/AbleChordTest.exe`: offline tests of the timing engine (70 tests)
 - `build/AbleChordShot_artefacts/Release/AbleChordShot.exe out.png [rel] [lp] [drum]`: renders the editor to a PNG;
   `AbleChordShot.exe x bus` runs three instances against one global track as an integration check;
   `AbleChordShot.exe x drag` checks hold-and-drag reordering in the layer list

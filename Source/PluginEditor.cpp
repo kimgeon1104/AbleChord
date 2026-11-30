@@ -160,21 +160,43 @@ AbleChordEditor::AbleChordEditor (AbleChordProcessor& p) : AudioProcessorEditor 
     viewBox.addItemList ({ "Keyboard", "Launchpad" }, 1);
     viewBox.onChange = [this] { setView (viewBox.getSelectedItemIndex()); };
     addAndMakeVisible (viewBox);
-    {
-        juce::String lastModel;
-        const auto& layouts = ac::launchpadLayouts();
-        for (int i = 0; i < (int) layouts.size(); ++i)
-        {
-            if (layouts[(size_t) i].model != lastModel)
-            {
-                lastModel = layouts[(size_t) i].model;
-                layoutBox.addSectionHeading (lastModel);
-            }
-            layoutBox.addItem (layouts[(size_t) i].model.replace ("Launchpad ", "") + "  -  " + layouts[(size_t) i].name, i + 1);
-        }
-    }
-    layoutBox.onChange = [this] { setLpLayout (layoutBox.getSelectedId() - 1); };
+    refreshLayoutBox();
+    layoutBox.onChange = [this] {
+        const int id = layoutBox.getSelectedId();
+        if (id == 5000) { newCustomLayout(); setLayoutEditing (true); return; }
+        setLpLayout (id - 1);
+    };
     addChildComponent (layoutBox);
+    editLayoutBtn.setTooltip ("Edit a custom layout (editing a built-in one makes a custom copy first)");
+    editLayoutBtn.onClick = [this] {
+        if (editingLayout) { setLayoutEditing (false); return; }
+        if (currentLayoutId < ac::kCustomBase) newCustomLayout();
+        setLayoutEditing (true);
+    };
+    editLayoutBtn.setComponentID ("editLayout");
+    addChildComponent (editLayoutBtn);
+    addChildComponent (layoutEditor);
+    layoutEditor.getLayout = [this] { return customLayout(); };
+    layoutEditor.onChanged = [this] {
+        if (auto* l = customLayout())
+        {
+            grid.setLayoutData (*l);
+            colours.setPalette (l->palette);
+        }
+        refreshLayoutBox();
+        updateKeyInfo();
+    };
+    layoutEditor.onDone = [this] { setLayoutEditing (false); };
+    layoutEditor.onDelete = [this] {
+        const int idx = currentLayoutId - ac::kCustomBase;
+        if (idx < 0 || idx >= (int) proc.customLayouts.size()) return;
+        proc.customLayouts.erase (proc.customLayouts.begin() + idx);
+        setLayoutEditing (false);
+        refreshLayoutBox();
+        setLpLayout (0);
+    };
+    grid.onCellSelect = [this] (int c, int r) { layoutEditor.selectCell (c, r); };
+    grid.onCellWheel = [this] (int d) { layoutEditor.wheel (d); };
 
     focusLbl.setJustificationType (juce::Justification::centredRight);
     addAndMakeVisible (focusLbl);
@@ -338,18 +360,84 @@ void AbleChordEditor::setView (int view)
     viewBox.setSelectedItemIndex (view, juce::dontSendNotification);
     keyView.setVisible (view == 0);
     grid.setVisible (view == 1);
-    colours.setVisible (view == 1);
     layoutBox.setVisible (view == 1);
+    editLayoutBtn.setVisible (view == 1);
+    if (view != 1 && editingLayout) setLayoutEditing (false);
+    colours.setVisible (view == 1 && ! editingLayout);
+    layoutEditor.setVisible (view == 1 && editingLayout);
     updateKeyInfo();
+}
+
+ac::LpLayout AbleChordEditor::layoutFor (int id) const
+{
+    const int idx = id - ac::kCustomBase;
+    if (idx >= 0 && idx < (int) proc.customLayouts.size()) return proc.customLayouts[(size_t) idx];
+    return ac::launchpadLayout (id);
+}
+
+ac::LpLayout* AbleChordEditor::customLayout()
+{
+    const int idx = currentLayoutId - ac::kCustomBase;
+    return (idx >= 0 && idx < (int) proc.customLayouts.size()) ? &proc.customLayouts[(size_t) idx] : nullptr;
+}
+
+void AbleChordEditor::refreshLayoutBox()
+{
+    layoutBox.clear (juce::dontSendNotification);
+    juce::String lastModel;
+    const auto& layouts = ac::launchpadLayouts();
+    for (int i = 0; i < (int) layouts.size(); ++i)
+    {
+        if (layouts[(size_t) i].model != lastModel)
+        {
+            lastModel = layouts[(size_t) i].model;
+            layoutBox.addSectionHeading (lastModel);
+        }
+        layoutBox.addItem (layouts[(size_t) i].model.replace ("Launchpad ", "") + "  -  " + layouts[(size_t) i].name, i + 1);
+    }
+    layoutBox.addSectionHeading ("Custom");
+    for (int i = 0; i < (int) proc.customLayouts.size(); ++i)
+        layoutBox.addItem ("Custom  -  " + proc.customLayouts[(size_t) i].name, ac::kCustomBase + i + 1);
+    if ((int) proc.customLayouts.size() < ac::kMaxCustom)
+        layoutBox.addItem ("+ New custom layout", 5000);
+    layoutBox.setSelectedId (currentLayoutId + 1, juce::dontSendNotification);
+}
+
+void AbleChordEditor::newCustomLayout()
+{
+    if ((int) proc.customLayouts.size() >= ac::kMaxCustom) return;
+    auto l = layoutFor (currentLayoutId);
+    l.model = "Custom";
+    l.name = l.name + " (copy)";
+    l.hint = "Custom layout: edit it with Edit.";
+    proc.customLayouts.push_back (l);
+    currentLayoutId = ac::kCustomBase + (int) proc.customLayouts.size() - 1;
+    refreshLayoutBox();
+    setLpLayout (currentLayoutId);
+}
+
+void AbleChordEditor::setLayoutEditing (bool on)
+{
+    editingLayout = on && customLayout() != nullptr;
+    const bool lp = viewBox.getSelectedItemIndex() == 1;
+    grid.setEditMode (editingLayout);
+    layoutEditor.setVisible (editingLayout && lp);
+    colours.setVisible (! editingLayout && lp);
+    editLayoutBtn.setButtonText (editingLayout ? "Done" : "Edit");
+    layoutEditor.refresh();
 }
 
 void AbleChordEditor::setLpLayout (int layout)
 {
-    layout = juce::jlimit (0, (int) ac::launchpadLayouts().size() - 1, layout);
+    const bool custom = layout >= ac::kCustomBase && layout - ac::kCustomBase < (int) proc.customLayouts.size();
+    if (! custom) layout = juce::jlimit (0, (int) ac::launchpadLayouts().size() - 1, layout);
+    currentLayoutId = layout;
     proc.apvts.state.setProperty ("lpLayout", layout, nullptr);
     layoutBox.setSelectedId (layout + 1, juce::dontSendNotification);
-    grid.setLayout (layout);
+    grid.setLayoutData (layoutFor (layout));
     colours.setPalette (grid.layout().palette);
+    if (editingLayout && ! custom) setLayoutEditing (false);
+    layoutEditor.refresh();
     colourFocus = -2; // re-show the focused pad in the new palette
     keysChanged();
     updateKeyInfo();
@@ -597,7 +685,8 @@ void AbleChordEditor::resized()
     y = kKeysTop + 20;
     viewBox.setBounds (20, y, 110, 24);
     multiBtn.setBounds (136, y, 66, 24);
-    layoutBox.setBounds (206, y, 236, 24);
+    layoutBox.setBounds (206, y, 182, 24);
+    editLayoutBtn.setBounds (392, y, 50, 24);
     defaultVelLbl.setBounds (446, y, 50, 24);
     defaultVel.setBounds (496, y, 74, 24);
     clearBtn.setBounds (576, y, 52, 24);
@@ -608,6 +697,7 @@ void AbleChordEditor::resized()
     keyView.setBounds (area.withHeight (KeyboardSelector::kLaneH + KeyboardSelector::kWhiteH + 10));
     grid.setBounds (area.withWidth (330));
     colours.setBounds (area.withTrimmedLeft (346).withTrimmedRight (4).reduced (0, 2));
+    layoutEditor.setBounds (area.withTrimmedLeft (356).withTrimmedRight (8).reduced (0, 4));
     keyInfo.setBounds (20, area.getBottom() + 2, (kMainW - 40) / 2, 18);
     modeHint.setBounds (kMainW / 2, area.getBottom() + 2, kMainW / 2 - 20, 18);
 

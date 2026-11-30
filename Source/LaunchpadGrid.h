@@ -13,14 +13,27 @@ public:
 
     explicit LaunchpadGrid (KeyModel& m) : model (m) { setWantsKeyboardFocus (true); }
 
-    void setLayout (int id)
+    // The grid shows a copy of a layout (built-in or custom).
+    void setLayoutData (const ac::LpLayout& l)
     {
-        if (id == layoutId) return;
-        layoutId = id;
+        current = l;
+        if (editCol >= current.numCols() || editRow >= current.numRows()) editCol = editRow = -1;
         repaint();
     }
-    int getLayout() const { return layoutId; }
-    const ac::LpLayout& layout() const { return ac::launchpadLayout (layoutId); }
+    const ac::LpLayout& layout() const { return current; }
+
+    // --- layout edit mode: clicks select cells instead of keys
+    bool editMode = false;
+    int editCol = -1, editRow = -1;
+    std::function<void (int, int)> onCellSelect;    // col, row-from-top
+    std::function<void (int)> onCellWheel;          // +1 / -1 on the selected cell's note
+
+    void setEditMode (bool on)
+    {
+        editMode = on;
+        if (! on) editCol = editRow = -1;
+        repaint();
+    }
 
     juce::String layoutHint() const { return layout().hint; }
 
@@ -35,6 +48,11 @@ public:
             for (int c = 0; c < L.numCols(); ++c)
             {
                 const auto lc = L.at (c, rt);
+                if (editMode)
+                {
+                    drawEditCell (g, c, rt, lc);
+                    continue;
+                }
                 if (lc.note < 0) continue;
                 const int n = lc.note;
                 auto pad = padRect (c, rt);
@@ -83,6 +101,17 @@ public:
     void mouseDown (const juce::MouseEvent& e) override
     {
         grabKeyboardFocus();
+        if (editMode)
+        {
+            int c = -1, r = -1;
+            if (cellAt (e.position, c, r))
+            {
+                editCol = c; editRow = r;
+                if (onCellSelect) onCellSelect (c, r);
+                repaint();
+            }
+            return;
+        }
         const int n = padAt (e.position);
         lastPainted = n;
         if (n < 0) { painting = Paint::None; return; }
@@ -101,6 +130,7 @@ public:
 
     void mouseDrag (const juce::MouseEvent& e) override
     {
+        if (editMode) return;
         const int n = padAt (e.position);
         if (n < 0 || n == lastPainted || painting == Paint::None) return;
         if (painting == Paint::On)
@@ -115,6 +145,11 @@ public:
 
     void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override
     {
+        if (editMode)
+        {
+            if (editCol >= 0 && onCellWheel) onCellWheel (w.deltaY > 0 ? 1 : -1);
+            return;
+        }
         const int n = padAt (e.position);
         if (! model.isOn (n)) return;
         model.focused = n;
@@ -135,6 +170,7 @@ public:
 
     bool keyPressed (const juce::KeyPress& k) override
     {
+        if (editMode) return false;
         if (! model.handleKey (k)) return false;
         repaint();
         return true;
@@ -173,6 +209,41 @@ private:
         return { a.getX() + col * c + gap, a.getY() + rowFromTop * c, c - 4.0f, c - 4.0f };
     }
 
+    bool cellAt (juce::Point<float> p, int& col, int& row) const
+    {
+        const auto& L = layout();
+        for (int rt = 0; rt < L.numRows(); ++rt)
+            for (int c = 0; c < L.numCols(); ++c)
+                if (padRect (c, rt).expanded (2.0f).contains (p)) { col = c; row = rt; return true; }
+        return false;
+    }
+
+    void drawEditCell (juce::Graphics& g, int c, int rt, ac::LpCell lc)
+    {
+        auto pad = padRect (c, rt);
+        const float cell = cellSize();
+        const bool sel = c == editCol && rt == editRow;
+        if (lc.note >= 0)
+        {
+            g.setColour (juce::Colour (0xff3a3f48));
+            if (lc.round) g.fillEllipse (pad.reduced (cell * 0.08f));
+            else g.fillRoundedRectangle (pad, 4.0f);
+        }
+        else
+        {
+            g.setColour (juce::Colours::white.withAlpha (0.15f));
+            g.drawRoundedRectangle (pad.reduced (1.0f), 4.0f, 1.0f);
+        }
+        if (sel)
+        {
+            g.setColour (juce::Colour (0xff3da5ff));
+            g.drawRoundedRectangle (pad.expanded (1.0f), 4.0f, 2.5f);
+        }
+        g.setColour (lc.note >= 0 ? juce::Colour (0xffd8dce2) : juce::Colours::white.withAlpha (0.3f));
+        g.setFont (juce::FontOptions (juce::jmin (11.0f, cell * 0.34f)));
+        g.drawText (lc.note >= 0 ? juce::String (lc.note) : juce::String ("-"), pad, juce::Justification::centred);
+    }
+
     int padAt (juce::Point<float> p) const
     {
         const auto& L = layout();
@@ -183,7 +254,7 @@ private:
     }
 
     KeyModel& model;
-    int layoutId = 0;
+    ac::LpLayout current = ac::launchpadLayout (0);
     Paint painting = Paint::None;
     int lastPainted = -1, hoverNote = -1;
 };

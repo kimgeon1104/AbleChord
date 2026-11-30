@@ -328,6 +328,23 @@ int main()
                    && ac::nearestVelocity (ac::PaletteKind::RedGreen, juce::Colour (0xffffff00)) == 63,
                "Red/green palette: red 15, green 60, amber 63 (Novation's examples)");
     }
+    // 11b) Custom layouts
+    {
+        auto l = ac::launchpadLayout (0); // MK2 Session 9x8
+        ac::resizeLayout (l, 10, 9);
+        check (l.numCols() == 10 && l.numRows() == 9 && l.at (0, 0).note == 81 && l.at (9, 0).note == -1,
+               "Custom layout: resize keeps cells anchored top-left");
+        ac::autoNumber (l, 36, 1, 8);
+        check (l.at (0, 8).note == 36 && l.at (1, 8).note == 37 && l.at (0, 7).note == 44, "Custom layout: auto-number from the bottom-left");
+        l.rows[0][9] = { 5, true };
+        l.palette = ac::PaletteKind::RedGreen;
+        auto back = ac::layoutFromXml (*ac::layoutToXml (l));
+        bool same = back.numCols() == l.numCols() && back.numRows() == l.numRows() && back.palette == l.palette;
+        for (int rt = 0; rt < l.numRows(); ++rt)
+            for (int c = 0; c < l.numCols(); ++c)
+                same = same && back.at (c, rt).note == l.at (c, rt).note && back.at (c, rt).round == l.at (c, rt).round;
+        check (same, "Custom layout: XML round trip (notes, round flags, palette)");
+    }
     // 12) Global track: layered merge, one block late
     {
         auto tb = std::make_unique<ac::TrackBus>();

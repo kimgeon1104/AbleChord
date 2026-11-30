@@ -181,6 +181,12 @@ int main (int argc, char** argv)
     std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
     if (args.contains ("multi"))
         juce::MessageManager::getInstance()->runDispatchLoopUntil (200); // let the editor grow for Multi
+    if (args.contains ("edit")) // open the custom layout editor (copies the current built-in layout)
+        if (auto* b = dynamic_cast<juce::Button*> (ed->findChildWithID ("editLayout")))
+        {
+            b->triggerClick();
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (200);
+        }
     auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
     juce::File f (argc > 1 ? argv[1] : "snapshot.png");
     f.deleteFile();

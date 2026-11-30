@@ -211,6 +211,73 @@ inline const std::vector<LpLayout>& launchpadLayouts()
     return all;
 }
 
+// --- custom layouts ------------------------------------------------------------------------
+
+constexpr int kCustomBase = 1000; // layout ids >= this are custom (index = id - kCustomBase)
+constexpr int kMaxCustom = 16;
+constexpr int kMaxLayoutSize = 12;
+
+// Change the grid size, keeping cells anchored at the top-left.
+inline void resizeLayout (LpLayout& l, int cols, int rows)
+{
+    cols = juce::jlimit (1, kMaxLayoutSize, cols);
+    rows = juce::jlimit (1, kMaxLayoutSize, rows);
+    std::vector<std::vector<LpCell>> r ((size_t) rows, std::vector<LpCell> ((size_t) cols));
+    for (int rt = 0; rt < rows; ++rt)
+        for (int c = 0; c < cols; ++c) r[(size_t) rt][(size_t) c] = l.at (c, rt);
+    l.rows = std::move (r);
+}
+
+// Number every cell: note = start + col * dx + rowFromBottom * dy (out-of-range notes become empty).
+inline void autoNumber (LpLayout& l, int start, int dx, int dy)
+{
+    const int rows = l.numRows();
+    for (int rt = 0; rt < rows; ++rt)
+        for (int c = 0; c < l.numCols(); ++c)
+        {
+            const int n = start + c * dx + (rows - 1 - rt) * dy;
+            auto& cell = l.rows[(size_t) rt][(size_t) c];
+            cell.note = (n >= 0 && n <= 127) ? n : -1;
+        }
+}
+
+inline std::unique_ptr<juce::XmlElement> layoutToXml (const LpLayout& l)
+{
+    auto e = std::make_unique<juce::XmlElement> ("Layout");
+    e->setAttribute ("name", l.name);
+    e->setAttribute ("cols", l.numCols());
+    e->setAttribute ("rows", l.numRows());
+    e->setAttribute ("palette", (int) l.palette);
+    juce::StringArray cells;
+    for (int rt = 0; rt < l.numRows(); ++rt)
+        for (int c = 0; c < l.numCols(); ++c)
+        {
+            const auto cell = l.at (c, rt);
+            cells.add (juce::String (cell.note) + (cell.round ? "r" : ""));
+        }
+    e->setAttribute ("cells", cells.joinIntoString (","));
+    return e;
+}
+
+inline LpLayout layoutFromXml (const juce::XmlElement& e)
+{
+    LpLayout l { "Custom", e.getStringAttribute ("name", "Custom"),
+                 "Custom layout: edit it with Edit layout." };
+    l.palette = (PaletteKind) juce::jlimit (0, 1, e.getIntAttribute ("palette"));
+    const int cols = juce::jlimit (1, kMaxLayoutSize, e.getIntAttribute ("cols", 8));
+    const int rows = juce::jlimit (1, kMaxLayoutSize, e.getIntAttribute ("rows", 8));
+    l.rows.assign ((size_t) rows, std::vector<LpCell> ((size_t) cols));
+    const auto cells = juce::StringArray::fromTokens (e.getStringAttribute ("cells"), ",", "");
+    for (int i = 0; i < cells.size() && i < rows * cols; ++i)
+    {
+        auto& cell = l.rows[(size_t) (i / cols)][(size_t) (i % cols)];
+        cell.round = cells[i].endsWithChar ('r');
+        const int n = cells[i].trimCharactersAtEnd ("r").getIntValue();
+        cell.note = (cells[i].isNotEmpty() && n >= -1 && n <= 127) ? n : -1;
+    }
+    return l;
+}
+
 inline const LpLayout& launchpadLayout (int id)
 {
     const auto& all = launchpadLayouts();
