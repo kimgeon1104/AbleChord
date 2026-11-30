@@ -76,7 +76,8 @@ In Relative mode the blue bar marks the C2 reference and the green dot marks the
 | Layout | Notes |
 |---|---|
 | Session / Programmer (11-89) | `note = 10 x row + column`, row 1 at the bottom. The round pads on the right are the scene buttons (19, 29 ... 89). |
-| User 1 drum (36-99) | Left half 36-67 and right half 68-99, four notes per row counting upward. Check it against your device with a MIDI monitor; the bottom-left pad should read 36 (C1). |
+| User 1 drum (36-107) | Left half 36-67 and right half 68-99, four notes per row counting upward; the round buttons on the right are 100-107 from the bottom. Check it against your device with a MIDI monitor (bottom-left pad = 36, C1); the side-button numbers are not confirmed. Ableton's MK2 guide lists User 1 on channel 6. |
+| User 2 (11-89) | Same note numbers as Session (per Novation's MK2 Programmer's Reference). Ableton's MK2 guide lists User 2 on channel 14. |
 
 On a Launchpad, velocity is the colour index, and the channel chooses the lighting behaviour
 (see the device's Programmer's Reference). Use **Absolute** pitch mode with the Launchpad view, because Relative mode shifts every note.

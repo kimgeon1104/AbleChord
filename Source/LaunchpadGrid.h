@@ -1,14 +1,15 @@
 #pragma once
 // Launchpad-style pad grid for selecting output notes by pad position.
-//  Session / Programmer layout: note = 10 * row + col (row 1 = bottom), right column = x9.
-//  User 1 (drum) layout: two 4x8 halves, left 36..67 and right 68..99, 4 notes per row upward.
+//  Session / Programmer and User 2: note = 10 * row + col (row 1 = bottom), right column = x9.
+//  User 1 (drum) layout: two 4x8 halves, left 36..67 and right 68..99, 4 notes per row upward;
+//  right column 100..107 from the bottom (not confirmed against Novation's note chart).
 // Same mouse/keyboard rules as the keyboard view; mouse wheel on a selected pad nudges velocity.
 #include "KeyModel.h"
 
 class LaunchpadGrid : public juce::Component
 {
 public:
-    enum class Layout { Session = 0, Drum = 1 };
+    enum class Layout { Session = 0, Drum = 1, User2 = 2 };
 
     juce::Colour accent { 0xffffa53d }, bg { 0xff22252b };
 
@@ -24,13 +25,13 @@ public:
 
     static int noteFor (Layout l, int col, int rowFromBottom) // col 0..8, row 0..7
     {
-        if (l == Layout::Session)
+        if (l != Layout::Drum) // Session and User 2 share the same note numbers
             return 10 * (rowFromBottom + 1) + (col + 1);
-        if (col > 7) return -1;
+        if (col > 7) return 100 + rowFromBottom; // side buttons
         return (col < 4 ? 36 : 68) + rowFromBottom * 4 + (col % 4);
     }
 
-    int numCols() const { return layout == Layout::Session ? 9 : 8; }
+    int numCols() const { return 9; }
 
     void paint (juce::Graphics& g) override
     {
@@ -44,7 +45,7 @@ public:
             {
                 const int n = noteFor (layout, c, r);
                 auto pad = padRect (c, r);
-                const bool side = layout == Layout::Session && c == 8;
+                const bool side = c == 8;
                 const bool on = model.isOn (n);
                 const int v = on ? model.getVel (n) : 0;
 
@@ -85,7 +86,9 @@ public:
         auto legend = juce::Rectangle<float> (area.getRight() + 24.0f, area.getY(), (float) getWidth() - area.getRight() - 30.0f, area.getHeight());
         const juce::String text = layout == Layout::Session
             ? "Session / Programmer layout\n\nnote = 10 x row + column\n(row 1 = bottom, column 1 = left)\nRound pads on the right = scene buttons (x9)\n\nPad: note number / velocity\nOn the Launchpad, velocity = colour index."
-            : "User 1 (drum) layout\n\nLeft half 36-67, right half 68-99,\n4 notes per row, counting upward.\n\nPad: note number / velocity\nOn the Launchpad, velocity = colour index.\n\nCheck against your device with MIDI Monitor:\nbottom-left pad should read 36 (C1).";
+            : layout == Layout::User2
+            ? "User 2 layout\n\nSame note numbers as Session:\nnote = 10 x row + column, scene buttons x9.\nAbleton's MK2 guide lists User 2 on MIDI channel 14.\n\nPad: note number / velocity\nOn the Launchpad, velocity = colour index."
+            : "User 1 (drum) layout, MIDI channel 6\n\nLeft half 36-67, right half 68-99,\n4 notes per row, counting upward.\nRound buttons on the right: 100-107 from the\nbottom (not confirmed - check it).\n\nPad: note number / velocity\nOn the Launchpad, velocity = colour index.\n\nCheck against your device with MIDI Monitor:\nbottom-left pad should read 36 (C1).";
         g.drawFittedText (text + "\n\nKeys: 0-9 type velocity, Up/Down +-1 (Shift +-10),\nLeft/Right next pad, Delete removes.",
                           legend.toNearestInt(), juce::Justification::topLeft, 20);
     }

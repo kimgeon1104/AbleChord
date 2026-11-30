@@ -197,6 +197,10 @@ int main()
         check (LaunchpadGrid::noteFor (L::Drum, 0, 0) == 36 && LaunchpadGrid::noteFor (L::Drum, 3, 7) == 67
                    && LaunchpadGrid::noteFor (L::Drum, 4, 0) == 68 && LaunchpadGrid::noteFor (L::Drum, 7, 7) == 99,
                "Launchpad User 1: 36..67 left half, 68..99 right half");
+        check (LaunchpadGrid::noteFor (L::Drum, 8, 0) == 100 && LaunchpadGrid::noteFor (L::Drum, 8, 7) == 107,
+               "Launchpad User 1: side column 100..107 from the bottom");
+        check (LaunchpadGrid::noteFor (L::User2, 0, 0) == 11 && LaunchpadGrid::noteFor (L::User2, 8, 7) == 89,
+               "Launchpad User 2: same numbers as Session");
     }
 
     // 12) Global track: layered merge, one block late

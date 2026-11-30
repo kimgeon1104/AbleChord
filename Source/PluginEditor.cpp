@@ -144,7 +144,7 @@ AbleChordEditor::AbleChordEditor (AbleChordProcessor& p) : AudioProcessorEditor 
     viewBox.addItemList ({ "Keyboard", "Launchpad" }, 1);
     viewBox.onChange = [this] { setView (viewBox.getSelectedItemIndex()); };
     addAndMakeVisible (viewBox);
-    layoutBox.addItemList ({ "Session / Programmer (11-89)", "User 1 drum (36-99)" }, 1);
+    layoutBox.addItemList ({ "Session / Programmer (11-89)", "User 1 drum (36-107)", "User 2 (11-89)" }, 1);
     layoutBox.onChange = [this] { setLpLayout (layoutBox.getSelectedItemIndex()); };
     addChildComponent (layoutBox);
 
@@ -296,7 +296,7 @@ void AbleChordEditor::setView (int view)
 
 void AbleChordEditor::setLpLayout (int layout)
 {
-    layout = juce::jlimit (0, 1, layout);
+    layout = juce::jlimit (0, 2, layout);
     proc.apvts.state.setProperty ("lpLayout", layout, nullptr);
     layoutBox.setSelectedItemIndex (layout, juce::dontSendNotification);
     grid.setLayout ((LaunchpadGrid::Layout) layout);

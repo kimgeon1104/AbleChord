@@ -77,7 +77,8 @@ Relative 모드에서 파란 막대는 기준음 C2, 초록 점은 마지막 입
 | 레이아웃 | 노트 |
 |---|---|
 | Session / Programmer (11-89) | `노트 = 10 x 행 + 열`, 1행이 맨 아래. 오른쪽 둥근 패드는 Scene 버튼(19, 29 … 89)이다. |
-| User 1 drum (36-99) | 왼쪽 절반 36-67, 오른쪽 절반 68-99, 한 줄에 4개씩 위로 올라간다. MIDI 모니터로 장비와 맞는지 확인할 것(왼쪽 아래 패드 = 36, C1). |
+| User 1 drum (36-107) | 왼쪽 절반 36-67, 오른쪽 절반 68-99, 한 줄에 4개씩 위로 올라간다. 오른쪽 둥근 버튼은 아래부터 100-107. MIDI 모니터로 장비와 맞는지 확인할 것(왼쪽 아래 패드 = 36, C1). 둥근 버튼 번호는 확인되지 않았다. Ableton MK2 가이드 기준 채널 6. |
+| User 2 (11-89) | Session과 같은 노트 번호(Novation MK2 Programmer's Reference 기준). Ableton MK2 가이드 기준 채널 14. |
 
 Launchpad에서는 velocity가 색상 번호이고, 채널이 점등 방식을 정한다(장비의 Programmer's Reference 참고).
 Launchpad 보기에서는 **Absolute** 모드를 쓴다. Relative 모드는 모든 노트를 옮겨 버린다.
