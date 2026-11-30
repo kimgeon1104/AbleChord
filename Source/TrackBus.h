@@ -209,8 +209,8 @@ class TrackConsumer
 public:
     TrackConsumer()
     {
-        for (auto& h : holders) h.reserve (8);
-        scratch.reserve (kRecords * 32);
+        for (auto& h : holders) h.reserve (kMaxMembers); // every member may hold every pitch
+        scratch.reserve ((size_t) kRecords * kMaxEvents);
         touched.reserve (128);
         sounding.fill ({});
     }
@@ -244,15 +244,16 @@ public:
                 const auto& r = tb.records[(size_t) (s % kRecords)];
                 if (r.seq != s) continue;
                 if (r.round >= round) break; // published this round: take it next block
-                for (int i = 0; i < r.count; ++i)
-                    scratch.push_back ({ r.ev[(size_t) i], r.contributor, r.layer });
+                for (int i = 0; i < r.count && scratch.size() < scratch.capacity(); ++i)
+                    scratch.push_back ({ r.ev[(size_t) i], r.contributor, r.layer, (int) scratch.size() });
                 lastSeq = s;
             }
         }
 
         dropDeparted (out);
 
-        std::stable_sort (scratch.begin(), scratch.end(), [] (auto& a, auto& b) { return a.e.pos < b.e.pos; });
+        // std::sort with an explicit tiebreak keeps publish order (std::stable_sort would allocate)
+        std::sort (scratch.begin(), scratch.end(), [] (auto& a, auto& b) { return a.e.pos != b.e.pos ? a.e.pos < b.e.pos : a.order < b.order; });
         size_t i = 0;
         while (i < scratch.size())
         {
@@ -269,7 +270,7 @@ public:
     int soundingVel (int pitch) const { return sounding[(size_t) pitch].ch > 0 ? sounding[(size_t) pitch].vel : 0; }
 
 private:
-    struct Item { BusEvent e; int id; int layer; };
+    struct Item { BusEvent e; int id; int layer; int order; };
     struct Holder { int id; int layer; juce::uint8 vel, ch; juce::uint64 order; bool fresh; };
     struct Sound { int id = 0; juce::uint8 vel = 0, ch = 0; };
 
@@ -287,7 +288,7 @@ private:
         auto& hs = holders[it.e.note];
         for (size_t k = 0; k < hs.size(); ++k)
             if (hs[k].id == it.id) { hs.erase (hs.begin() + (long) k); break; }
-        if (it.e.on)
+        if (it.e.on && hs.size() < hs.capacity())
             hs.push_back ({ it.id, layer, it.e.vel, it.e.ch, ++order, true });
         touch (it.e.note);
     }

@@ -2,6 +2,23 @@
 // Usage: AbleChordShot out.png [rel] [lp] [drum]
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include <cstdlib>
+#include <new>
+
+// Allocation counter for the real-time check: counts operator new while gCountAllocs is set.
+static std::atomic<bool> gCountAllocs { false };
+static std::atomic<int> gAllocs { 0 };
+void* operator new (std::size_t n)
+{
+    if (gCountAllocs.load (std::memory_order_relaxed)) ++gAllocs;
+    if (void* p = std::malloc (n != 0 ? n : 1)) return p;
+    throw std::bad_alloc();
+}
+void* operator new[] (std::size_t n) { return operator new (n); }
+void operator delete (void* p) noexcept { std::free (p); }
+void operator delete[] (void* p) noexcept { std::free (p); }
+void operator delete (void* p, std::size_t) noexcept { std::free (p); }
+void operator delete[] (void* p, std::size_t) noexcept { std::free (p); }
 
 int main (int argc, char** argv)
 {
@@ -59,6 +76,12 @@ int main (int argc, char** argv)
         set (c, "outMode", 1); set (c, "outTrack", 1);
         c.clearKeys(); c.setKeyVel (90, 127); // C's own notes must not appear
 
+        // sanity: the counter must see an allocation it is known to cause
+        gCountAllocs = true;
+        { auto probe = std::make_unique<int> (1); }
+        gCountAllocs = false;
+        const bool counterWorks = gAllocs.exchange (0) > 0;
+
         std::map<int, int> lastVel;
         int ons = 0, own = 0, aOut = 0;
         juce::AudioBuffer<float> audio (2, 512);
@@ -67,7 +90,10 @@ int main (int argc, char** argv)
             for (auto* p : { &c, &a, &b }) // consumer first: worst case ordering
             {
                 juce::MidiBuffer m;
+                m.ensureSize (2048); // like the VST3 wrapper's buffer
+                gCountAllocs = blk >= 10; // after warm-up, processBlock must not allocate
                 p->processBlock (audio, m);
+                gCountAllocs = false;
                 if (p == &a) aOut += m.getNumEvents();
                 if (p == &c)
                     for (const auto e : m)
@@ -80,9 +106,11 @@ int main (int argc, char** argv)
             }
             juce::Thread::sleep (11); // let the round clock advance (512 @ 48k = 10.7 ms)
         }
-        const bool ok = ons > 0 && own == 0 && aOut == 0 && lastVel[60] == 100 && lastVel[62] == 20 && lastVel[64] == 70;
-        std::printf ("[%s] bus integration: %d note-ons, vel60=%d vel62=%d vel64=%d own=%d, A(off) output events=%d\n",
-                     ok ? "PASS" : "FAIL", ons, lastVel[60], lastVel[62], lastVel[64], own, aOut);
+        const bool ok = ons > 0 && own == 0 && aOut == 0 && lastVel[60] == 100 && lastVel[62] == 20 && lastVel[64] == 70
+                        && counterWorks && gAllocs.load() == 0;
+        std::printf ("[%s] bus integration: %d note-ons, vel60=%d vel62=%d vel64=%d own=%d, A(off) output events=%d, "
+                     "allocations in processBlock after warm-up=%d\n",
+                     ok ? "PASS" : "FAIL", ons, lastVel[60], lastVel[62], lastVel[64], own, aOut, gAllocs.load());
         return ok ? 0 : 1;
     }
 

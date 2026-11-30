@@ -77,6 +77,18 @@ private:
 
     std::array<std::atomic<int>, mp::kNumKeys> keyVel;
 
+    // Raw parameter values, looked up once: a lookup by string id builds a juce::String,
+    // which allocates, so it must not happen on the audio thread.
+    struct Params
+    {
+        std::atomic<float>* macro[4] {};
+        std::atomic<float> *mode {}, *fireOnRelease {}, *latch {}, *pitchMode {}, *velWeight {}, *sync {}, *division {},
+            *rateHz {}, *gate {}, *channel {}, *thru {}, *retrigger {}, *runStopped {}, *regTrack {}, *layer {},
+            *outMode {}, *outTrack {};
+    } prm;
+
+    juce::MidiBuffer localBuf; // engine output, preallocated in prepareToPlay
+
     mp::PulseEngine engine;
     bool wasBypassed = false;
     double sampleRate = 44100.0;

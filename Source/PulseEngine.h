@@ -70,6 +70,9 @@ public:
     void prepare (double sampleRate)
     {
         sr = sampleRate > 0 ? sampleRate : 44100.0;
+        held.reserve (kNumKeys);    // never grow on the audio thread
+        active.reserve (kNumKeys * 2);
+        scratchOut.ensureSize (16384);
         reset();
     }
 
@@ -91,9 +94,18 @@ public:
     bool isRunning() const { return running; }
     int lastInputNote() const { return lastNote; }
 
+    // In-place convenience (tests): replaces `midi` with the engine output.
     void process (juce::MidiBuffer& midi, int numSamples, const Settings& s, const HostTime& t)
     {
-        juce::MidiBuffer out;
+        scratchOut.clear();
+        processInto (midi, scratchOut, numSamples, s, t);
+        midi.swapWith (scratchOut);
+    }
+
+    // Real-time path: reads `midi`, appends the engine output to `out` (no allocation as long as
+    // `out` has room, which the caller guarantees by preallocating it).
+    void processInto (const juce::MidiBuffer& midi, juce::MidiBuffer& out, int numSamples, const Settings& s, const HostTime& t)
+    {
 
         if (pendingAllOff)
         {
@@ -190,7 +202,6 @@ public:
         }
 
         expectedPpq = gridMode ? t.ppq + numSamples * ppqPerSample : -1.0;
-        midi.swapWith (out);
     }
 
 private:
@@ -321,6 +332,7 @@ private:
     }
 
     double sr = 44100.0;
+    juce::MidiBuffer scratchOut;
     std::vector<Held> held;
     std::vector<Active> active;
     int lastNote = kRootNote, lastVel = 100;

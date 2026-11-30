@@ -5,7 +5,6 @@ using APVTS = juce::AudioProcessorValueTreeState;
 
 namespace
 {
-float raw (const APVTS& s, const juce::String& id) { return s.getRawParameterValue (id)->load(); }
 } // namespace
 
 AbleChordProcessor::AbleChordProcessor()
@@ -13,6 +12,19 @@ AbleChordProcessor::AbleChordProcessor()
       // State tag and PLUGIN_CODE (MPls) are kept from the MidiPulse era so saved sets still load.
       apvts (*this, nullptr, "MidiPulse", createLayout())
 {
+    auto get = [this] (const char* id) { return apvts.getRawParameterValue (id); };
+    for (int i = 0; i < 4; ++i) prm.macro[i] = get (("macro" + juce::String (i + 1)).toRawUTF8());
+    prm.mode = get ("mode");           prm.fireOnRelease = get ("fireOnRelease");
+    prm.latch = get ("latch");         prm.pitchMode = get ("pitchMode");
+    prm.velWeight = get ("velWeight"); prm.sync = get ("sync");
+    prm.division = get ("division");   prm.rateHz = get ("rateHz");
+    prm.gate = get ("gate");           prm.channel = get ("channel");
+    prm.thru = get ("thru");           prm.retrigger = get ("retrigger");
+    prm.runStopped = get ("runStopped");
+    prm.regTrack = get ("regTrack");   prm.layer = get ("layer");
+    prm.outMode = get ("outMode");     prm.outTrack = get ("outTrack");
+    localBuf.ensureSize (16384);
+
     for (auto& k : keyVel) k = 0;
     keyVel[mp::kRootNote] = 100; // default: C2 selected (= input note itself in Relative mode)
     ac::GlobalBus::get().setName (busId, getPluginName());
@@ -40,8 +52,8 @@ void AbleChordProcessor::setPluginName (const juce::String& n)
 
 juce::uint32 AbleChordProcessor::currentMacroKey() const
 {
-    return ac::macroKey ((int) raw (apvts, "macro1"), (int) raw (apvts, "macro2"), (int) raw (apvts, "macro3"),
-                         (int) raw (apvts, "macro4"));
+    return ac::macroKey ((int) prm.macro[0]->load(), (int) prm.macro[1]->load(), (int) prm.macro[2]->load(),
+                         (int) prm.macro[3]->load());
 }
 
 void AbleChordProcessor::storePreset()
@@ -189,19 +201,19 @@ APVTS::ParameterLayout AbleChordProcessor::createLayout()
 mp::Settings AbleChordProcessor::readSettings() const
 {
     mp::Settings s;
-    s.mode = (mp::Mode) (int) raw (apvts, "mode");
-    s.fireOnRelease = raw (apvts, "fireOnRelease") > 0.5f;
-    s.latch = raw (apvts, "latch") > 0.5f;
-    s.pitchMode = (mp::PitchMode) (int) raw (apvts, "pitchMode");
-    s.velWeight = raw (apvts, "velWeight") / 100.0f;
-    s.sync = raw (apvts, "sync") > 0.5f;
-    s.division = (int) raw (apvts, "division");
-    s.rateHz = raw (apvts, "rateHz");
-    s.gate = raw (apvts, "gate") / 100.0f;
-    s.channel = (int) raw (apvts, "channel");
-    s.thru = raw (apvts, "thru") > 0.5f;
-    s.retrigger = raw (apvts, "retrigger") > 0.5f;
-    s.runWhenStopped = raw (apvts, "runStopped") > 0.5f;
+    s.mode = (mp::Mode) (int) prm.mode->load();
+    s.fireOnRelease = prm.fireOnRelease->load() > 0.5f;
+    s.latch = prm.latch->load() > 0.5f;
+    s.pitchMode = (mp::PitchMode) (int) prm.pitchMode->load();
+    s.velWeight = prm.velWeight->load() / 100.0f;
+    s.sync = prm.sync->load() > 0.5f;
+    s.division = (int) prm.division->load();
+    s.rateHz = prm.rateHz->load();
+    s.gate = prm.gate->load() / 100.0f;
+    s.channel = (int) prm.channel->load();
+    s.thru = prm.thru->load() > 0.5f;
+    s.retrigger = prm.retrigger->load() > 0.5f;
+    s.runWhenStopped = prm.runStopped->load() > 0.5f;
     for (int n = 0; n < mp::kNumKeys; ++n)
         s.keyVel[(size_t) n] = (juce::uint8) keyVel[(size_t) n].load (std::memory_order_relaxed);
     return s;
@@ -211,12 +223,13 @@ void AbleChordProcessor::prepareToPlay (double sr, int)
 {
     sampleRate = sr;
     engine.prepare (sr);
+    localBuf.ensureSize (16384);
 }
 
 void AbleChordProcessor::updateMembership (bool active)
 {
-    const int reg = active ? (int) raw (apvts, "regTrack") : 0;
-    const int layer = (int) raw (apvts, "layer");
+    const int reg = active ? (int) prm.regTrack->load() : 0;
+    const int layer = (int) prm.layer->load();
     if (reg == curRegTrack && layer == curLayer) return;
     auto& bus = ac::GlobalBus::get();
     if (curRegTrack > 0 && curRegTrack != reg) bus.track (curRegTrack).setMember (busId, 0, false);
@@ -279,32 +292,32 @@ void AbleChordProcessor::processBlock (juce::AudioBuffer<float>& audio, juce::Mi
 
     // Local engine: a stored macro preset overrides the controls as soon as the macros hit it.
     const mp::Settings* preset = presets.lookup (currentMacroKey());
-    engine.process (midi, numSamples, preset != nullptr ? *preset : readSettings(), t);
+    localBuf.clear();
+    engine.processInto (midi, localBuf, numSamples, preset != nullptr ? *preset : readSettings(), t);
 
     // Contribute to the registered global track.
     updateMembership (true);
-    if (curRegTrack > 0 && ! midi.isEmpty())
-        bus.track (curRegTrack).publish (round, busId, curLayer, midi);
+    if (curRegTrack > 0 && ! localBuf.isEmpty())
+        bus.track (curRegTrack).publish (round, busId, curLayer, localBuf);
 
     // Output: local notes, the layered merge of a global track (one block late), or nothing
     // (Off: the plugin only feeds its registered track).
-    const auto mode = (OutMode) juce::jlimit (0, 2, (int) raw (apvts, "outMode"));
-    const int outTrack = (int) raw (apvts, "outTrack");
-    juce::MidiBuffer out;
+    const auto mode = (OutMode) juce::jlimit (0, 2, (int) prm.outMode->load());
+    const int outTrack = (int) prm.outTrack->load();
+    midi.clear(); // input already consumed; the host's buffer now carries our output
     if (mode != curMode || (mode == OutMode::Global && outTrack != curOutTrack))
     {
-        flushOutput (out, 0); // release whatever the previous output left sounding
+        flushOutput (midi, 0); // release whatever the previous output left sounding
         curMode = mode;
         curOutTrack = outTrack;
     }
     if (mode == OutMode::Global)
-        consumer.consume (bus.track (outTrack), round, numSamples, out);
+        consumer.consume (bus.track (outTrack), round, numSamples, midi);
     else if (mode == OutMode::Local)
     {
-        trackLocal (midi);
-        out.addEvents (midi, 0, numSamples, 0);
+        trackLocal (localBuf);
+        midi.addEvents (localBuf, 0, numSamples, 0);
     }
-    midi.swapWith (out);
 
     uiRunning = engine.isRunning();
     uiLastNote = engine.lastInputNote();
@@ -317,12 +330,12 @@ void AbleChordProcessor::processBlockBypassed (juce::AudioBuffer<float>& audio, 
     if (! wasBypassed)
     {
         // flush sounding notes once, leave the global track, then pass input through untouched
-        juce::MidiBuffer offs;
-        flushOutput (offs, 0);
+        localBuf.clear();
+        flushOutput (localBuf, 0);
         curMode = OutMode::Local;
         updateMembership (false);
         engine.reset();
-        midi.addEvents (offs, 0, -1, 0);
+        midi.addEvents (localBuf, 0, -1, 0);
         wasBypassed = true;
     }
 }
