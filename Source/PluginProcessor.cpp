@@ -20,7 +20,7 @@ AbleChordProcessor::AbleChordProcessor()
     prm.division = get ("division");   prm.rateHz = get ("rateHz");
     prm.gate = get ("gate");           prm.channel = get ("channel");
     prm.thru = get ("thru");           prm.retrigger = get ("retrigger");
-    prm.runStopped = get ("runStopped");
+    prm.runStopped = get ("runStopped"); prm.ledHold = get ("ledHold");
     prm.regTrack = get ("regTrack");   prm.layer = get ("layer");
     prm.outMode = get ("outMode");     prm.outTrack = get ("outTrack");
     localBuf.ensureSize (16384);
@@ -95,6 +95,7 @@ void AbleChordProcessor::applySettings (const mp::Settings& s)
     set ("thru", s.thru ? 1.0f : 0.0f);
     set ("retrigger", s.retrigger ? 1.0f : 0.0f);
     set ("runStopped", s.runWhenStopped ? 1.0f : 0.0f);
+    set ("ledHold", s.ledHold ? 1.0f : 0.0f);
     for (int n = 0; n < mp::kNumKeys; ++n)
         keyVel[(size_t) n] = s.keyVel[(size_t) n];
     ++keysVersion;
@@ -187,6 +188,7 @@ APVTS::ParameterLayout AbleChordProcessor::createLayout()
     l.add (std::make_unique<AudioParameterBool> (ParameterID { "thru", 1 }, "MIDI Thru", false));
     l.add (std::make_unique<AudioParameterBool> (ParameterID { "retrigger", 1 }, "Retrigger", true));
     l.add (std::make_unique<AudioParameterBool> (ParameterID { "runStopped", 1 }, "Run When Stopped", true));
+    l.add (std::make_unique<AudioParameterBool> (ParameterID { "ledHold", 1 }, "LED Hold", false));
     l.add (std::make_unique<AudioParameterInt> (ParameterID { "defaultVel", 1 }, "Default Velocity", 1, 127, 100));
 
     l.add (std::make_unique<AudioParameterInt> (
@@ -214,6 +216,7 @@ mp::Settings AbleChordProcessor::readSettings() const
     s.thru = prm.thru->load() > 0.5f;
     s.retrigger = prm.retrigger->load() > 0.5f;
     s.runWhenStopped = prm.runStopped->load() > 0.5f;
+    s.ledHold = prm.ledHold->load() > 0.5f;
     for (int n = 0; n < mp::kNumKeys; ++n)
         s.keyVel[(size_t) n] = (juce::uint8) keyVel[(size_t) n].load (std::memory_order_relaxed);
     return s;

@@ -164,6 +164,27 @@ int main()
         long long offT = -1; for (auto& x : out) if (! x.on) { offT = x.t; break; }
         check (offT >= 1195 && offT <= 1201, "Gate 25% of 4800 = ~1200 samples");
     }
+    // 9b) LED hold: unchanged repeats are not re-sent; the note still ends after the input stops
+    {
+        mp::PulseEngine e; e.prepare (SR);
+        auto s = base(); s.keyVel[64] = 90; s.gate = 1.0f; s.ledHold = true; // 4800-sample steps
+        auto out = run (e, s, 60, keys ({ { 0, true, 50, 100 }, { 4800 * 4 + 10, false, 50, 0 } }));
+        int ons = 0, offsWhileHeld = 0; long long lastOff = -1;
+        for (auto& x : out)
+        {
+            if (x.on) ++ons;
+            else if (x.t <= 4800 * 4) ++offsWhileHeld;
+            else lastOff = x.t;
+        }
+        check (ons == 2 && offsWhileHeld == 0, "LED hold: 5 hits of a 2-note chord -> 2 note-ons, no off/on in between");
+        check (lastOff > 4800 * 4 && lastOff < 4800 * 6, "LED hold: notes end ~1.5 steps after the last hit");
+
+        mp::PulseEngine e2; e2.prepare (SR);
+        auto s2 = base(); s2.gate = 1.0f; s2.ledHold = false;
+        auto out2 = run (e2, s2, 20, keys ({ { 0, true, 50, 100 } }));
+        int ons2 = 0; for (auto& x : out2) ons2 += x.on;
+        check (ons2 >= 2, "LED hold off: every hit is re-sent (previous behaviour)");
+    }
     // 10) Keyboard velocity editing (KeyModel)
     {
         int vel[128] = {};

@@ -108,6 +108,7 @@ Launchpad 보기에서는 **Absolute** 모드를 쓴다. Relative 모드는 모�
 | Retrigger | 출력이 시작될 때 그리드를 기다리지 않고 즉시 한 번 출력한다. 직후 반 스텝 안에 오는 그리드 타격은 건너뛰어 이중 타격을 막는다. |
 | Run when stopped | Sync On 상태에서 트랜스포트가 정지해 있어도 현재 템포로 계속 출력한다. |
 | MIDI Thru | 입력 MIDI를 출력에도 그대로 통과시킨다. |
+| LED hold | 켜면 같은 음(pitch, velocity, 채널이 모두 같음)이 반복될 때 note-off + note-on을 다시 보내지 않고 그대로 유지한다. Gate 100%와 함께 쓰면 Launchpad 패드가 깜박임 없이 계속 켜져 있다. 마지막 타격 후 약 1.5스텝 뒤에 노트가 끝난다. 기본값 Off. 플러그인 파라미터라서 오토메이션이나 매핑이 가능하다. |
 
 모든 파라미터는 오토메이션할 수 있다(Configure로 Live 컨트롤에 매핑 가능).
 왼쪽 위 LED는 출력이 동작 중일 때 켜진다.
@@ -168,7 +169,7 @@ JUCE는 `../LoopbackMixer/JUCE`가 있으면 그것을 쓰고, 없으면 configu
 
 > 이전 이름은 MidiPulse다. 플러그인 ID는 그대로 유지했으므로 MidiPulse로 저장한 Live 세트도 그대로 열린다.
 
-- `build/AbleChordTest_artefacts/Release/AbleChordTest.exe`: 타이밍 엔진 오프라인 테스트(48개)
+- `build/AbleChordTest_artefacts/Release/AbleChordTest.exe`: 타이밍 엔진 오프라인 테스트(51개)
 - `build/AbleChordShot_artefacts/Release/AbleChordShot.exe out.png [rel] [lp] [drum]`: UI 스냅샷 렌더.
   `AbleChordShot.exe x bus`: 인스턴스 3개로 전역 트랙 통합 점검.
   `AbleChordShot.exe x drag`: 레이어 목록의 홀드 후 드래그 점검

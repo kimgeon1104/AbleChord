@@ -44,6 +44,7 @@ struct Settings
     bool thru = false;
     bool retrigger = true;      // fire immediately when output starts
     bool runWhenStopped = true; // synced mode with transport stopped: free-run at host tempo
+    bool ledHold = false;       // repeats of an unchanged note keep sounding (no off/on), e.g. steady Launchpad LEDs
     std::array<juce::uint8, kNumKeys> keyVel {}; // 0 = key not selected, else its velocity
 
     bool operator== (const Settings& o) const
@@ -51,7 +52,8 @@ struct Settings
         return mode == o.mode && fireOnRelease == o.fireOnRelease && latch == o.latch && pitchMode == o.pitchMode
                && std::abs (velWeight - o.velWeight) < 1.0e-4f && sync == o.sync && division == o.division
                && std::abs (rateHz - o.rateHz) < 1.0e-3 && std::abs (gate - o.gate) < 1.0e-4f && channel == o.channel
-               && thru == o.thru && retrigger == o.retrigger && runWhenStopped == o.runWhenStopped && keyVel == o.keyVel;
+               && thru == o.thru && retrigger == o.retrigger && runWhenStopped == o.runWhenStopped && ledHold == o.ledHold
+               && keyVel == o.keyVel;
     }
     bool operator!= (const Settings& o) const { return ! (*this == o); }
 };
@@ -206,7 +208,7 @@ public:
 
 private:
     struct Held { int note; int vel; };
-    struct Active { int note; int channel; long long remaining; };
+    struct Active { int note; int channel; int vel; long long remaining; };
 
     void handleInput (const juce::MidiMessage& m, int pos, const Settings& s, double stepSamples, juce::MidiBuffer& out)
     {
@@ -294,33 +296,53 @@ private:
 
     void fire (int pos, const Settings& s, double stepSamples, juce::MidiBuffer& out)
     {
-        // cut anything still sounding so repeated pitches never overlap
-        for (auto& a : active)
-            out.addEvent (juce::MidiMessage::noteOff (a.channel, a.note), pos);
-        active.clear();
+        const float gate = juce::jlimit (0.01f, 1.0f, s.gate);
+        auto gateSamples = (long long) juce::jmax (1.0, stepSamples * gate - 1.0);
+        // LED hold at full gate: let each note outlive the step so the next hit can extend it
+        // instead of re-sending it. It still ends half a step after the last hit.
+        const bool tie = s.ledHold;
+        if (tie && gate >= 0.995f)
+            gateSamples = (long long) (stepSamples * 1.5) + 1;
 
-        const auto gateSamples = (long long) juce::jmax (1.0, stepSamples * juce::jlimit (0.01f, 1.0f, s.gate) - 1.0);
         const int ch = juce::jlimit (1, 16, s.channel);
         const float scale = 1.0f - s.velWeight + s.velWeight * (lastVel / 127.0f);
 
+        // What this hit should sound: velocity per note (0 = not part of it).
+        std::array<juce::uint8, 128> want {};
         for (int k = 0; k < kNumKeys; ++k)
         {
             const int keyVel = s.keyVel[(size_t) k];
-            if (keyVel == 0)
-                continue;
-
+            if (keyVel == 0) continue;
             // Absolute: the selected key itself. Relative: input note shifted by (key - C2).
             const int note = s.pitchMode == PitchMode::Relative ? lastNote + (k - kRootNote) : k;
-            if (note < 0 || note > 127)
-                continue;
+            if (note < 0 || note > 127 || want[(size_t) note] != 0) continue;
+            want[(size_t) note] = (juce::uint8) juce::jlimit (1, 127, (int) std::lround (keyVel * scale));
+        }
 
-            bool dup = false;
-            for (auto& a : active) dup |= (a.note == note);
-            if (dup) continue;
+        // Notes still sounding: with LED hold an unchanged note is kept (just extended);
+        // anything else is cut so repeated pitches never overlap.
+        std::array<bool, 128> kept {};
+        for (size_t i = 0; i < active.size();)
+        {
+            auto& a = active[i];
+            if (tie && want[(size_t) a.note] == a.vel && a.channel == ch)
+            {
+                a.remaining = gateSamples;
+                kept[(size_t) a.note] = true;
+                ++i;
+            }
+            else
+            {
+                out.addEvent (juce::MidiMessage::noteOff (a.channel, a.note), pos);
+                active.erase (active.begin() + (long) i);
+            }
+        }
 
-            const int vel = juce::jlimit (1, 127, (int) std::lround (keyVel * scale));
-            out.addEvent (juce::MidiMessage::noteOn (ch, note, (juce::uint8) vel), pos);
-            active.push_back ({ note, ch, gateSamples });
+        for (int note = 0; note < 128; ++note)
+        {
+            if (want[(size_t) note] == 0 || kept[(size_t) note]) continue;
+            out.addEvent (juce::MidiMessage::noteOn (ch, note, want[(size_t) note]), pos);
+            active.push_back ({ note, ch, want[(size_t) note], gateSamples });
         }
         samplesSinceFire = 0.0;
     }

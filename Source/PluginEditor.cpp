@@ -44,6 +44,9 @@ AbleChordEditor::AbleChordEditor (AbleChordProcessor& p) : AudioProcessorEditor 
     makeToggle (retrigger, retriggerAtt, "retrigger", "Retrigger");
     makeToggle (runStopped, runStoppedAtt, "runStopped", "Run when stopped");
     makeToggle (thru, thruAtt, "thru", "MIDI Thru");
+    makeToggle (ledHold, ledHoldAtt, "ledHold", "LED hold");
+    ledHold.setTooltip ("Repeats of an unchanged note keep sounding instead of note-off + note-on. "
+                        "With Gate 100% Launchpad pads stay lit without flicker.");
 
     // --- macros & presets
     for (int i = 0; i < 4; ++i)
@@ -518,6 +521,7 @@ void AbleChordEditor::resized()
     retrigger.setBounds (530, y + 4, 150, 24);
     runStopped.setBounds (530, y + 34, 150, 24);
     thru.setBounds (700, y + 4, 140, 24);
+    ledHold.setBounds (700, y + 34, 140, 24);
 
     // --- Macros & presets
     y = kMacroTop + 20;

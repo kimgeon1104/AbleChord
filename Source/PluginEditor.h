@@ -43,13 +43,14 @@ private:
 
     AbleChordProcessor& proc;
     juce::LookAndFeel_V4 lnf;
+    juce::TooltipWindow tooltips { this, 600 };
 
     juce::ComboBox mode, pitchMode, division;
     juce::Label modeLbl, pitchModeLbl, divisionLbl;
     std::unique_ptr<ComboAtt> modeAtt, pitchModeAtt, divisionAtt;
 
-    juce::ToggleButton fireOnRelease, latch, sync, retrigger, runStopped, thru;
-    std::unique_ptr<ButtonAtt> fireOnReleaseAtt, latchAtt, syncAtt, retriggerAtt, runStoppedAtt, thruAtt;
+    juce::ToggleButton fireOnRelease, latch, sync, retrigger, runStopped, thru, ledHold;
+    std::unique_ptr<ButtonAtt> fireOnReleaseAtt, latchAtt, syncAtt, retriggerAtt, runStoppedAtt, thruAtt, ledHoldAtt;
 
     Labeled velWeight, rate, gate, channel;
 

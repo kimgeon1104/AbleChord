@@ -67,6 +67,7 @@ public:
             e->setAttribute ("thru", s.thru);
             e->setAttribute ("retrigger", s.retrigger);
             e->setAttribute ("runStopped", s.runWhenStopped);
+            e->setAttribute ("ledHold", s.ledHold);
             juce::StringArray keys;
             for (int n = 0; n < mp::kNumKeys; ++n)
                 if (s.keyVel[(size_t) n] > 0) keys.add (juce::String (n) + ":" + juce::String (s.keyVel[(size_t) n]));
@@ -95,6 +96,7 @@ public:
                 s.thru = e->getBoolAttribute ("thru");
                 s.retrigger = e->getBoolAttribute ("retrigger", true);
                 s.runWhenStopped = e->getBoolAttribute ("runStopped", true);
+                s.ledHold = e->getBoolAttribute ("ledHold", false);
                 for (auto& part : juce::StringArray::fromTokens (e->getStringAttribute ("keys"), ",", ""))
                 {
                     const int n = part.upToFirstOccurrenceOf (":", false, false).getIntValue();

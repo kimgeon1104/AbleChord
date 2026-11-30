@@ -108,6 +108,7 @@ The key selection and the chosen view are saved with presets and Live Sets, but 
 | Retrigger | Fires immediately when output starts instead of waiting for the grid. A grid hit within the next half step is skipped to avoid a double hit. |
 | Run when stopped | With Sync on, keeps running at the current tempo while the transport is stopped (not grid-aligned). |
 | MIDI Thru | Passes the input MIDI through to the output as well. |
+| LED hold | When on, a repeat of an unchanged note (same pitch, velocity, channel) keeps sounding instead of sending note-off + note-on. With Gate 100% Launchpad pads stay lit without flicker; a note still ends about 1.5 steps after the last hit. Off by default; it is a plugin parameter, so it can be automated or mapped. |
 
 All parameters except the key selection can be automated and mapped with Configure.
 The LED at the top left lights while output is running.
@@ -170,7 +171,7 @@ Requires Visual Studio 2022 Build Tools, CMake and Ninja.
 JUCE is taken from `../LoopbackMixer/JUCE` if it exists, otherwise JUCE 8.0.4 is downloaded at configure time.
 Pass `-DJUCE_DIR=<path>` to use another JUCE checkout.
 
-- `build/AbleChordTest_artefacts/Release/AbleChordTest.exe`: offline tests of the timing engine (48 tests)
+- `build/AbleChordTest_artefacts/Release/AbleChordTest.exe`: offline tests of the timing engine (51 tests)
 - `build/AbleChordShot_artefacts/Release/AbleChordShot.exe out.png [rel] [lp] [drum]`: renders the editor to a PNG;
   `AbleChordShot.exe x bus` runs three instances against one global track as an integration check;
   `AbleChordShot.exe x drag` checks hold-and-drag reordering in the layer list
