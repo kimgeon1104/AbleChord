@@ -4,7 +4,7 @@ namespace
 {
 const juce::Colour kBg { 0xff1e2126 }, kPanel { 0xff2a2e35 }, kAccent { 0xffffa53d }, kText { 0xffd8dce2 },
     kDim { 0xff7d848f };
-constexpr int kW = 900, kH = 794;
+constexpr int kMainW = 900, kSideW = 210, kW = kMainW + kSideW, kH = 794;
 constexpr int kAreaH = 284; // keyboard / grid area height
 constexpr int kMacroTop = 284;
 constexpr int kMacroH = 136;
@@ -63,10 +63,9 @@ AbleChordEditor::AbleChordEditor (AbleChordProcessor& p) : AudioProcessorEditor 
     // --- global tracks
     nameLbl.setText ("Name", juce::dontSendNotification);
     regLbl.setText ("Register", juce::dontSendNotification);
-    layerLbl.setText ("Layer", juce::dontSendNotification);
     outLbl.setText ("Output", juce::dontSendNotification);
     outTrackLbl.setText ("Track", juce::dontSendNotification);
-    for (auto* l : { &nameLbl, &regLbl, &layerLbl, &outLbl, &outTrackLbl })
+    for (auto* l : { &nameLbl, &regLbl, &outLbl, &outTrackLbl })
     {
         l->setColour (juce::Label::textColourId, kDim);
         addAndMakeVisible (*l);
@@ -99,10 +98,27 @@ AbleChordEditor::AbleChordEditor (AbleChordProcessor& p) : AudioProcessorEditor 
     regTrackAtt = std::make_unique<ComboAtt> (proc.apvts, "regTrack", regTrackBox);
     outModeAtt = std::make_unique<ComboAtt> (proc.apvts, "outMode", outModeBox);
     outTrackAtt = std::make_unique<ComboAtt> (proc.apvts, "outTrack", outTrackBox);
-    layerSlider.setSliderStyle (juce::Slider::IncDecButtons);
-    layerSlider.setTextBoxStyle (juce::Slider::TextBoxLeft, false, 44, 24);
-    addAndMakeVisible (layerSlider);
-    layerAtt = std::make_unique<SliderAtt> (proc.apvts, "layer", layerSlider);
+    regTrackBox.onChange = [this] {
+        juce::Component::SafePointer<AbleChordEditor> sp (this);
+        juce::MessageManager::callAsync ([sp] { if (sp != nullptr) sp->moveSelfToTop(); });
+    };
+
+    // --- layer sidebar
+    layersTitle.setFont (juce::FontOptions (11.0f));
+    layersTitle.setColour (juce::Label::textColourId, kDim);
+    layersHint.setFont (juce::FontOptions (11.0f));
+    layersHint.setColour (juce::Label::textColourId, kDim);
+    layersHint.setJustificationType (juce::Justification::topLeft);
+    layersHint.setText ("Top = highest layer.\nHold a card, then drag\nto change the order.", juce::dontSendNotification);
+    layers.accent = kAccent;
+    layers.onReorder = [this] (const std::vector<int>& ids) {
+        if (layersTrack > 0) ac::GlobalBus::get().reorder (layersTrack, ids);
+    };
+    layersView.setViewedComponent (&layers, false);
+    layersView.setScrollBarsShown (true, false);
+    layersView.setScrollBarThickness (8);
+    for (auto* c : std::initializer_list<juce::Component*> { &layersTitle, &layersHint, &layersView })
+        addAndMakeVisible (*c);
 
     // --- keys: shared model for keyboard and Launchpad views
     keyModel.getVel = [this] (int n) { return proc.getKeyVel (n); };
@@ -350,7 +366,32 @@ void AbleChordEditor::refreshTracks()
                             : juce::String ("Outputs this plugin's own notes"),
                      juce::dontSendNotification);
     outTrackBox.setEnabled (global);
-    layerSlider.setEnabled (reg > 0);
+
+    // Sidebar shows the track this plugin is registered to, else the one it outputs.
+    layersTrack = reg > 0 ? reg : (global ? out : 0);
+    std::vector<LayerList::Entry> entries;
+    if (layersTrack > 0)
+        for (auto& m : bus.membersOf (layersTrack))
+            entries.push_back ({ m.id, bus.nameOf (m.id), m.layer, m.id == proc.getBusId() });
+    layersTitle.setText (layersTrack > 0 ? "LAYERS  -  TRACK " + juce::String (layersTrack) : juce::String ("LAYERS"),
+                         juce::dontSendNotification);
+    layers.emptyText = layersTrack > 0 ? "No plugins registered on this track yet."
+                                       : "Register this plugin to a global track (or output one) to see its layers.";
+    layers.setEntries (std::move (entries));
+    const int listH = (int) layers.getEntries().size() * (LayerList::kCardH + LayerList::kGap);
+    layers.setSize (layersView.getMaximumVisibleWidth(), juce::jmax (layersView.getHeight(), listH));
+}
+
+void AbleChordEditor::moveSelfToTop()
+{
+    const int reg = (int) proc.apvts.getRawParameterValue ("regTrack")->load();
+    if (reg <= 0) { refreshTracks(); return; }
+    int top = 0;
+    for (auto& m : ac::GlobalBus::get().membersOf (reg))
+        if (m.id != proc.getBusId()) top = juce::jmax (top, m.layer);
+    if (auto* p = proc.apvts.getParameter ("layer"))
+        p->setValueNotifyingHost (p->convertTo0to1 ((float) juce::jmin (ac::kMaxLayer, top + 1)));
+    refreshTracks();
 }
 
 void AbleChordEditor::timerCallback()
@@ -390,10 +431,11 @@ void AbleChordEditor::paint (juce::Graphics& g)
     g.drawText ("AbleChord", 38, 8, 200, 28, juce::Justification::centredLeft);
 
     g.setColour (kPanel);
-    g.fillRoundedRectangle (10.0f, 44.0f, kW - 20.0f, 112.0f, 6.0f);
-    g.fillRoundedRectangle (10.0f, 164.0f, kW - 20.0f, 112.0f, 6.0f);
-    g.fillRoundedRectangle (10.0f, (float) kMacroTop, kW - 20.0f, (float) kMacroH, 6.0f);
-    g.fillRoundedRectangle (10.0f, (float) kKeysTop, kW - 20.0f, (float) (kH - kKeysTop - 10), 6.0f);
+    g.fillRoundedRectangle (10.0f, 44.0f, kMainW - 20.0f, 112.0f, 6.0f);
+    g.fillRoundedRectangle (10.0f, 164.0f, kMainW - 20.0f, 112.0f, 6.0f);
+    g.fillRoundedRectangle (10.0f, (float) kMacroTop, kMainW - 20.0f, (float) kMacroH, 6.0f);
+    g.fillRoundedRectangle (10.0f, (float) kKeysTop, kMainW - 20.0f, (float) (kH - kKeysTop - 10), 6.0f);
+    g.fillRoundedRectangle ((float) kMainW - 2.0f, 44.0f, (float) kSideW - 8.0f, (float) (kH - 54), 6.0f); // layer sidebar
 
     g.setColour (kDim);
     g.setFont (juce::FontOptions (11.0f));
@@ -405,7 +447,7 @@ void AbleChordEditor::paint (juce::Graphics& g)
     g.drawVerticalLine (460, (float) kMacroTop + 6, (float) (kMacroTop + kMacroH - 6));
     g.setColour (kDim);
     g.drawText ("KEYS   click: select / focus   right-click: remove   0-9 + Enter or Up/Down: velocity of focused key",
-                20, kKeysTop + 2, kW - 40, 14, juce::Justification::centredLeft);
+                20, kKeysTop + 2, kMainW - 40, 14, juce::Justification::centredLeft);
 }
 
 void AbleChordEditor::resized()
@@ -455,8 +497,6 @@ void AbleChordEditor::resized()
     nameEdit.setBounds (530, y, 200, 24);
     regLbl.setBounds (470, y + 28, 60, 24);
     regTrackBox.setBounds (530, y + 28, 110, 24);
-    layerLbl.setBounds (650, y + 28, 46, 24);
-    layerSlider.setBounds (696, y + 28, 110, 24);
     outLbl.setBounds (470, y + 56, 60, 24);
     outModeBox.setBounds (530, y + 56, 110, 24);
     outTrackLbl.setBounds (650, y + 56, 46, 24);
@@ -474,9 +514,16 @@ void AbleChordEditor::resized()
     focusLbl.setBounds (580, y, 240, 24);
     velEdit.setBounds (824, y, 56, 24);
 
-    const juce::Rectangle<int> area (20, y + 30, kW - 40, kAreaH);
+    const juce::Rectangle<int> area (20, y + 30, kMainW - 40, kAreaH);
     keyView.setBounds (area.withHeight (KeyboardSelector::kLaneH + KeyboardSelector::kWhiteH + 10));
     grid.setBounds (area);
-    keyInfo.setBounds (20, area.getBottom() + 2, (kW - 40) / 2, 18);
-    modeHint.setBounds (kW / 2, area.getBottom() + 2, kW / 2 - 20, 18);
+    keyInfo.setBounds (20, area.getBottom() + 2, (kMainW - 40) / 2, 18);
+    modeHint.setBounds (kMainW / 2, area.getBottom() + 2, kMainW / 2 - 20, 18);
+
+    // --- Layer sidebar
+    const int sx = kMainW + 8, sw = kSideW - 28;
+    layersTitle.setBounds (sx - 2, 48, sw, 16);
+    layersHint.setBounds (sx - 2, 66, sw, 44);
+    layersView.setBounds (sx, 116, sw + 4, kH - 116 - 18);
+    layers.setSize (layersView.getMaximumVisibleWidth(), juce::jmax (layersView.getHeight(), layers.getHeight()));
 }

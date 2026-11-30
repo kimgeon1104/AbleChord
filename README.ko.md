@@ -113,6 +113,9 @@ Launchpad 보기에서는 **Absolute** 모드를 쓴다. Relative 모드는 모�
 
 프리셋은 그 AbleChord의 Live 세트/프리셋과 함께 저장된다.
 
+매크로는 첫 네 개 파라미터라서 Live 디바이스 패널에서도 맨 앞에 나온다. 패널에 매크로만 남기려면
+디바이스의 **Configure**를 누르고, 패널에서 나머지 파라미터를 하나씩 선택해 Delete로 지운다.
+
 ### 전역 트랙
 Live 세트 안의 모든 AbleChord가 공유하는 **전역 트랙 128개**가 있다(Live 트랙이 아니라 내부 버스다).
 
@@ -120,9 +123,14 @@ Live 세트 안의 모든 AbleChord가 공유하는 **전역 트랙 128개**가 
 |---|---|
 | Name | 이 플러그인의 이름. 트랙 목록에 표시된다. |
 | Register | 이 플러그인의 노트를 전역 트랙에 등록한다(Off = 등록 안 함). |
-| Layer | 그 트랙에서의 우선순위(1~16, 높을수록 우선). |
+| Layer | 그 트랙에서의 우선순위(높을수록 우선). 오른쪽 **Layers** 사이드바에서 정한다. 호스트 파라미터(1~64)이기도 하다. |
 | Output: Local | 이 플러그인 자신의 노트를 출력한다(기본값). |
 | Output: Global + Track | 자신의 노트 대신, 고른 전역 트랙에 모인 노트를 합쳐서 출력한다. |
+
+**Layers 사이드바**(창 오른쪽): 이 플러그인이 등록한 트랙(등록하지 않았으면 출력하는 트랙)의 플러그인이
+카드 하나씩 표시된다. 맨 위 카드가 가장 높은 레이어이고, 이 플러그인은 테두리로 강조된다.
+카드를 약 0.25초 누르고 있으면 들리는데, 그 상태로 끌어 순서를 바꾸면 트랙의 모든 플러그인 레이어가 새 순서로 바뀐다.
+자기 UI에서 트랙에 등록한 플러그인은 맨 위로 들어간다.
 
 합치는 규칙:
 - 여러 플러그인이 **같은 pitch를 같은 시점에** 내고 있으면 레이어가 가장 높은 노트만 나간다(그 노트의 velocity와 채널).
@@ -146,6 +154,7 @@ JUCE는 `../LoopbackMixer/JUCE`가 있으면 그것을 쓰고, 없으면 configu
 
 > 이전 이름은 MidiPulse다. 플러그인 ID는 그대로 유지했으므로 MidiPulse로 저장한 Live 세트도 그대로 열린다.
 
-- `build/AbleChordTest_artefacts/Release/AbleChordTest.exe`: 타이밍 엔진 오프라인 테스트(36개)
+- `build/AbleChordTest_artefacts/Release/AbleChordTest.exe`: 타이밍 엔진 오프라인 테스트(38개)
 - `build/AbleChordShot_artefacts/Release/AbleChordShot.exe out.png [rel] [lp] [drum]`: UI 스냅샷 렌더.
-  `AbleChordShot.exe x bus`: 인스턴스 3개로 전역 트랙 통합 점검
+  `AbleChordShot.exe x bus`: 인스턴스 3개로 전역 트랙 통합 점검.
+  `AbleChordShot.exe x drag`: 레이어 목록의 홀드 후 드래그 점검

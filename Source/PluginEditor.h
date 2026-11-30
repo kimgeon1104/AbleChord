@@ -2,6 +2,7 @@
 #include "PluginProcessor.h"
 #include "KeyboardSelector.h"
 #include "LaunchpadGrid.h"
+#include "LayerList.h"
 
 class AbleChordEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
@@ -22,6 +23,7 @@ private:
     void keysChanged();
     void refreshPresets();
     void refreshTracks();
+    void moveSelfToTop();   // after registering to a track from the UI: become the top layer
 
     using SliderAtt = juce::AudioProcessorValueTreeState::SliderAttachment;
     using ButtonAtt = juce::AudioProcessorValueTreeState::ButtonAttachment;
@@ -74,12 +76,16 @@ private:
     juce::uint32 seenMacroKey = 0xffffffffu;
 
     // Global tracks
-    juce::Label nameLbl, regLbl, layerLbl, outLbl, outTrackLbl, regInfo, outInfo;
+    juce::Label nameLbl, regLbl, outLbl, outTrackLbl, regInfo, outInfo;
     juce::TextEditor nameEdit;
     juce::ComboBox regTrackBox, outModeBox, outTrackBox;
-    juce::Slider layerSlider;
     std::unique_ptr<ComboAtt> regTrackAtt, outModeAtt, outTrackAtt;
-    std::unique_ptr<SliderAtt> layerAtt;
+
+    // Layer sidebar
+    LayerList layers;
+    juce::Viewport layersView;
+    juce::Label layersTitle, layersHint;
+    int layersTrack = 0;
     int trackTick = 0;
 
     juce::Label status;

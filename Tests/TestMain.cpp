@@ -257,6 +257,21 @@ int main()
         take (7);
         check (c.soundingVel (60) == 33, "Bus: equal layers -> most recent note wins");
     }
+    // 12b) Reordering layers across instances
+    {
+        auto& bus = ac::GlobalBus::get();
+        const int a = bus.newId(), b = bus.newId(), c = bus.newId();
+        std::map<int, int> applied;
+        for (int id : { a, b, c }) bus.registerInstance (id, [&applied, id] (int layer) { applied[id] = layer; });
+        bus.track (100).setMember (a, 1, true);
+        bus.track (100).setMember (b, 1, true);
+        bus.track (100).setMember (c, 5, true);
+        bus.reorder (100, { b, c, a });
+        auto m = bus.membersOf (100);
+        check (applied[b] == 3 && applied[c] == 2 && applied[a] == 1, "Layers: reorder sets each plugin's Layer (top = N)");
+        check (m.size() == 3 && m[0].id == b && m[1].id == c && m[2].id == a, "Layers: membersOf lists top layer first");
+        for (int id : { a, b, c }) { bus.unregisterInstance (id); bus.track (100).setMember (id, 0, false); }
+    }
     // 13) Macro presets
     {
         ac::MacroPresets p;

@@ -11,6 +11,7 @@
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <array>
 #include <atomic>
+#include <functional>
 #include <map>
 #include <vector>
 
@@ -20,7 +21,7 @@ constexpr int kNumTracks = 128;
 constexpr int kRecords = 32;     // per track ring of published blocks
 constexpr int kMaxEvents = 256;  // per published block
 constexpr int kMaxMembers = 64;  // plugins registered to one track
-constexpr int kMaxLayer = 16;
+constexpr int kMaxLayer = 64;
 
 struct BusEvent
 {
@@ -127,6 +128,50 @@ public:
         return it != names.end() ? it->second : "#" + juce::String (id);
     }
 
+    // --- instances (message thread): lets one plugin's UI re-layer the others on a track
+    void registerInstance (int id, std::function<void (int)> setLayer)
+    {
+        const juce::ScopedLock sl (nameLock);
+        layerSetters[id] = std::move (setLayer);
+    }
+    void unregisterInstance (int id)
+    {
+        const juce::ScopedLock sl (nameLock);
+        layerSetters.erase (id);
+    }
+
+    // Members of a track, highest layer first (ties: lower id first).
+    std::vector<Member> membersOf (int t)
+    {
+        std::vector<Member> m;
+        {
+            auto& tb = track (t);
+            const juce::SpinLock::ScopedLockType sl (tb.lock);
+            m.assign (tb.members.begin(), tb.members.begin() + tb.numMembers);
+        }
+        std::sort (m.begin(), m.end(), [] (auto& a, auto& b) { return a.layer != b.layer ? a.layer > b.layer : a.id < b.id; });
+        return m;
+    }
+
+    // Give the plugins of a track layers N..1 in the given order (first = top).
+    void reorder (int t, const std::vector<int>& idsTopFirst)
+    {
+        const int n = (int) idsTopFirst.size();
+        for (int i = 0; i < n; ++i)
+        {
+            const int id = idsTopFirst[(size_t) i];
+            const int layer = juce::jlimit (1, kMaxLayer, n - i);
+            track (t).setMember (id, layer, true); // show the new order right away
+            std::function<void (int)> fn;
+            {
+                const juce::ScopedLock sl (nameLock);
+                auto it = layerSetters.find (id);
+                if (it != layerSetters.end()) fn = it->second;
+            }
+            if (fn) fn (layer); // the plugin's own Layer parameter (saved with its state)
+        }
+    }
+
     // Message thread: "name (L2), other (L1)" for a track, highest layer first.
     juce::String describe (int t)
     {
@@ -155,6 +200,7 @@ private:
     juce::uint64 round = 0;
     juce::CriticalSection nameLock;
     std::map<int, juce::String> names;
+    std::map<int, std::function<void (int)>> layerSetters;
 };
 
 // Reads one track and merges it by layer. One per consuming plugin instance (audio thread).

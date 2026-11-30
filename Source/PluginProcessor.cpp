@@ -16,12 +16,17 @@ AbleChordProcessor::AbleChordProcessor()
     for (auto& k : keyVel) k = 0;
     keyVel[mp::kRootNote] = 100; // default: C2 selected (= input note itself in Relative mode)
     ac::GlobalBus::get().setName (busId, getPluginName());
+    ac::GlobalBus::get().registerInstance (busId, [this] (int layer) {
+        if (auto* p = apvts.getParameter ("layer"))
+            p->setValueNotifyingHost (p->convertTo0to1 ((float) layer));
+    });
     startTimerHz (15);
 }
 
 AbleChordProcessor::~AbleChordProcessor()
 {
     stopTimer();
+    ac::GlobalBus::get().unregisterInstance (busId);
     if (curRegTrack > 0) ac::GlobalBus::get().track (curRegTrack).setMember (busId, 0, false);
     ac::GlobalBus::get().setName (busId, {});
 }
@@ -142,6 +147,12 @@ APVTS::ParameterLayout AbleChordProcessor::createLayout()
     using namespace juce;
     APVTS::ParameterLayout l;
 
+    // Macros first: Live's device panel lists parameters in this order (IDs are string-hashed,
+    // so the order doesn't affect saved automation).
+    for (int i = 1; i <= 4; ++i)
+        l.add (std::make_unique<AudioParameterInt> (ParameterID { "macro" + String (i), 1 }, "Macro " + String (i), 0, 127, 0));
+
+
     l.add (std::make_unique<AudioParameterChoice> (ParameterID { "mode", 1 }, "Mode",
                                                    StringArray { "Hold", "Release", "Always" }, 0));
     l.add (std::make_unique<AudioParameterBool> (ParameterID { "fireOnRelease", 1 }, "Fire On Release", false));
@@ -165,9 +176,6 @@ APVTS::ParameterLayout AbleChordProcessor::createLayout()
     l.add (std::make_unique<AudioParameterBool> (ParameterID { "retrigger", 1 }, "Retrigger", true));
     l.add (std::make_unique<AudioParameterBool> (ParameterID { "runStopped", 1 }, "Run When Stopped", true));
     l.add (std::make_unique<AudioParameterInt> (ParameterID { "defaultVel", 1 }, "Default Velocity", 1, 127, 100));
-
-    for (int i = 1; i <= 4; ++i)
-        l.add (std::make_unique<AudioParameterInt> (ParameterID { "macro" + String (i), 1 }, "Macro " + String (i), 0, 127, 0));
 
     l.add (std::make_unique<AudioParameterInt> (
         ParameterID { "regTrack", 1 }, "Register Track", 0, ac::kNumTracks, 0,

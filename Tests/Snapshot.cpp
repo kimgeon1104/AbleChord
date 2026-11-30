@@ -9,6 +9,39 @@ int main (int argc, char** argv)
     juce::StringArray args;
     for (int i = 2; i < argc; ++i) args.add (argv[i]);
 
+    if (args.contains ("drag"))
+    {
+        // Layer list: hold the bottom card, drag it to the top, and check the order and layers.
+        LayerList list;
+        list.setSize (180, 300);
+        list.setEntries ({ { 1, "A", 3, false }, { 2, "B", 2, true }, { 3, "C", 1, false } });
+        std::vector<int> got;
+        list.onReorder = [&] (const std::vector<int>& ids) { got = ids; };
+
+        auto src = juce::Desktop::getInstance().getMainMouseSource();
+        const auto t0 = juce::Time::getCurrentTime();
+        auto ev = [&] (float y, bool dragged) {
+            return juce::MouseEvent (src, { 50.0f, y }, juce::ModifierKeys::leftButtonModifier, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                                     &list, &list, t0, { 50.0f, 2 * 52.0f + 20.0f }, t0, 1, dragged);
+        };
+        // quick drag without holding must not reorder
+        list.mouseDown (ev (2 * 52.0f + 20.0f, false));
+        list.mouseDrag (ev (10.0f, true));
+        list.mouseUp (ev (10.0f, true));
+        const bool quickIgnored = got.empty();
+
+        list.mouseDown (ev (2 * 52.0f + 20.0f, false));
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (400); // hold
+        list.mouseDrag (ev (60.0f, true));
+        list.mouseDrag (ev (10.0f, true));
+        list.mouseUp (ev (10.0f, true));
+        const auto& e = list.getEntries();
+        const bool ok = quickIgnored && got == std::vector<int> { 3, 1, 2 } && e[0].id == 3 && e[0].layer == 3 && e[2].layer == 1;
+        std::printf ("[%s] layer drag: quick drag ignored=%d, order after hold+drag = %d %d %d\n", ok ? "PASS" : "FAIL",
+                     (int) quickIgnored, got.size() > 0 ? got[0] : -1, got.size() > 1 ? got[1] : -1, got.size() > 2 ? got[2] : -1);
+        return ok ? 0 : 1;
+    }
+
     if (args.contains ("bus"))
     {
         // Integration check: A (layer 1) and B (layer 2) register to track 1, C outputs track 1.
@@ -64,6 +97,29 @@ int main (int argc, char** argv)
     else
     {
         p.setKeyVel (48, 100); p.setKeyVel (52, 70); p.setKeyVel (55, 110); p.setKeyVel (58, 45); p.setKeyVel (62, 90);
+    }
+
+    // "layers": three plugins on global track 1 so the layer sidebar has content
+    AbleChordProcessor other1, other2;
+    if (args.contains ("layers"))
+    {
+        auto set = [] (AbleChordProcessor& x, const char* id, float v) {
+            auto* prm = x.apvts.getParameter (id);
+            prm->setValueNotifyingHost (prm->convertTo0to1 (v));
+        };
+        p.setPluginName ("Pads static");
+        other1.setPluginName ("Pads flash");
+        other2.setPluginName ("Kick lights");
+        int layer = 3;
+        for (auto* x : { &other2, &p, &other1 })
+        {
+            x->prepareToPlay (48000.0, 512);
+            set (*x, "regTrack", 1);
+            set (*x, "layer", (float) layer--);
+            juce::AudioBuffer<float> a (2, 512);
+            juce::MidiBuffer m;
+            x->processBlock (a, m); // registers on the track
+        }
     }
 
     std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());

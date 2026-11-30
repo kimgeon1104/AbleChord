@@ -110,6 +110,9 @@ Together the four values form a **preset address**:
 
 Presets are saved with the Live Set / preset of that AbleChord.
 
+The macros are the first four parameters, so they appear first in Live's device panel. To show only them there,
+click **Configure** on the device, select each other parameter in the panel and press Delete.
+
 ### Global tracks
 AbleChord has 128 **global tracks** shared by every AbleChord in the Live Set (they are internal buses, not Live tracks).
 
@@ -117,9 +120,14 @@ AbleChord has 128 **global tracks** shared by every AbleChord in the Live Set (t
 |---|---|
 | Name | This plugin's name, shown in track listings. |
 | Register | Publishes this plugin's notes to a global track (Off = not registered). |
-| Layer | Priority on that track (1-16, higher wins). |
+| Layer | Priority on that track (higher wins). Set it in the **Layers** sidebar; it is also a host parameter (1-64). |
 | Output: Local | Outputs this plugin's own notes (default). |
 | Output: Global + Track | Outputs the merged notes of the chosen global track instead of its own. |
+
+**Layers sidebar** (right side of the window): one card per plugin on this plugin's registered track
+(or, if it isn't registered, the track it outputs), top card = highest layer, this plugin outlined.
+Press and hold a card for about a quarter second until it lifts, then drag it to a new position; every plugin on the
+track gets its new layer. A plugin that registers to a track from its own UI goes to the top.
 
 Merging rules:
 - When several plugins hold the **same pitch at the same time**, only the highest layer's note is output (its velocity and channel).
@@ -147,8 +155,9 @@ Requires Visual Studio 2022 Build Tools, CMake and Ninja.
 JUCE is taken from `../LoopbackMixer/JUCE` if it exists, otherwise JUCE 8.0.4 is downloaded at configure time.
 Pass `-DJUCE_DIR=<path>` to use another JUCE checkout.
 
-- `build/AbleChordTest_artefacts/Release/AbleChordTest.exe`: offline tests of the timing engine (36 tests)
+- `build/AbleChordTest_artefacts/Release/AbleChordTest.exe`: offline tests of the timing engine (38 tests)
 - `build/AbleChordShot_artefacts/Release/AbleChordShot.exe out.png [rel] [lp] [drum]`: renders the editor to a PNG;
-  `AbleChordShot.exe x bus` runs three instances against one global track as an integration check
+  `AbleChordShot.exe x bus` runs three instances against one global track as an integration check;
+  `AbleChordShot.exe x drag` checks hold-and-drag reordering in the layer list
 
 > The plugin used to be called MidiPulse. Its plugin ID is unchanged, so Live Sets saved with MidiPulse still open.

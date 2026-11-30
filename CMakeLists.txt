@@ -71,5 +71,5 @@ target_link_libraries(AbleChordTest PRIVATE
 juce_add_console_app(AbleChordShot PRODUCT_NAME "AbleChordShot")
 target_sources(AbleChordShot PRIVATE Tests/Snapshot.cpp Source/PluginProcessor.cpp Source/PluginEditor.cpp)
 target_include_directories(AbleChordShot PRIVATE Source)
-target_compile_definitions(AbleChordShot PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JucePlugin_Name="AbleChord")
+target_compile_definitions(AbleChordShot PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_MODAL_LOOPS_PERMITTED=1 JucePlugin_Name="AbleChord")
 target_link_libraries(AbleChordShot PRIVATE juce::juce_audio_utils juce::juce_recommended_config_flags)
