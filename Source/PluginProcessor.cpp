@@ -20,7 +20,7 @@ AbleChordProcessor::AbleChordProcessor()
     prm.division = get ("division");   prm.rateHz = get ("rateHz");
     prm.gate = get ("gate");           prm.channel = get ("channel");
     prm.thru = get ("thru");           prm.retrigger = get ("retrigger");
-    prm.runStopped = get ("runStopped"); prm.ledHold = get ("ledHold");
+    prm.runStopped = get ("runStopped"); prm.ledHold = get ("ledHold"); prm.multi = get ("multi");
     prm.regTrack = get ("regTrack");   prm.layer = get ("layer");
     prm.outMode = get ("outMode");     prm.outTrack = get ("outTrack");
     localBuf.ensureSize (16384);
@@ -58,7 +58,7 @@ juce::uint32 AbleChordProcessor::currentMacroKey() const
 
 void AbleChordProcessor::storePreset()
 {
-    presets.set (currentMacroKey(), readSettings());
+    presets.set (currentMacroKey(), readSettings(), pattern);
     ++presetsVersion;
 }
 
@@ -96,25 +96,61 @@ void AbleChordProcessor::applySettings (const mp::Settings& s)
     set ("retrigger", s.retrigger ? 1.0f : 0.0f);
     set ("runStopped", s.runWhenStopped ? 1.0f : 0.0f);
     set ("ledHold", s.ledHold ? 1.0f : 0.0f);
+    set ("multi", s.multi ? 1.0f : 0.0f);
     for (int n = 0; n < mp::kNumKeys; ++n)
         keyVel[(size_t) n] = s.keyVel[(size_t) n];
     ++keysVersion;
 }
 
+void AbleChordProcessor::publishPattern()
+{
+    auto c = pt::Compiled::from (pattern);
+    patternLive.store (c.get(), std::memory_order_release);
+    patternRetired.push_back (std::move (c));
+    if (patternRetired.size() > 64) patternRetired.erase (patternRetired.begin());
+    ++patternVersion;
+}
+
+void AbleChordProcessor::editPattern (const std::function<void (pt::Pattern&)>& fn)
+{
+    fn (pattern);
+    publishPattern();
+}
+
+void AbleChordProcessor::setPattern (const pt::Pattern& p)
+{
+    pattern = p;
+    publishPattern();
+}
+
 void AbleChordProcessor::timerCallback()
 {
+    // Multi switched on with an empty pattern: start from the current keys.
+    if (prm.multi->load() > 0.5f && pattern.layers.empty())
+    {
+        std::array<juce::uint8, 128> keys {};
+        for (int n = 0; n < 128; ++n) keys[(size_t) n] = (juce::uint8) keyVel[(size_t) n].load();
+        setPattern (pt::Pattern::fromKeys (keys));
+    }
+
     const auto key = currentMacroKey();
     const auto* p = presets.get (key);
     if (key != lastTimerKey)
     {
         // macros moved: show the stored preset in the controls (audio already uses it)
         lastTimerKey = key;
-        if (p != nullptr) applySettings (*p);
+        if (p != nullptr)
+        {
+            applySettings (p->settings);
+            setPattern (p->pattern);
+            patternSyncedVersion = patternVersion.load();
+        }
     }
-    else if (p != nullptr && readSettings() != *p)
+    else if (p != nullptr && (readSettings() != p->settings || patternVersion.load() != patternSyncedVersion))
     {
-        // controls edited while a preset is active: keep the preset in sync (auto-save)
-        presets.set (key, readSettings());
+        // controls or pattern edited while a preset is active: keep the preset in sync (auto-save)
+        presets.set (key, readSettings(), pattern);
+        patternSyncedVersion = patternVersion.load();
         ++presetsVersion;
     }
     uiPresetActive = presets.get (key) != nullptr;
@@ -189,6 +225,7 @@ APVTS::ParameterLayout AbleChordProcessor::createLayout()
     l.add (std::make_unique<AudioParameterBool> (ParameterID { "retrigger", 1 }, "Retrigger", true));
     l.add (std::make_unique<AudioParameterBool> (ParameterID { "runStopped", 1 }, "Run When Stopped", true));
     l.add (std::make_unique<AudioParameterBool> (ParameterID { "ledHold", 1 }, "LED Hold", false));
+    l.add (std::make_unique<AudioParameterBool> (ParameterID { "multi", 1 }, "Multi", false));
     l.add (std::make_unique<AudioParameterInt> (ParameterID { "defaultVel", 1 }, "Default Velocity", 1, 127, 100));
 
     l.add (std::make_unique<AudioParameterInt> (
@@ -217,6 +254,7 @@ mp::Settings AbleChordProcessor::readSettings() const
     s.retrigger = prm.retrigger->load() > 0.5f;
     s.runWhenStopped = prm.runStopped->load() > 0.5f;
     s.ledHold = prm.ledHold->load() > 0.5f;
+    s.multi = prm.multi->load() > 0.5f;
     for (int n = 0; n < mp::kNumKeys; ++n)
         s.keyVel[(size_t) n] = (juce::uint8) keyVel[(size_t) n].load (std::memory_order_relaxed);
     return s;
@@ -226,6 +264,7 @@ void AbleChordProcessor::prepareToPlay (double sr, int)
 {
     sampleRate = sr;
     engine.prepare (sr);
+    player.prepare (sr);
     localBuf.ensureSize (16384);
 }
 
@@ -293,10 +332,22 @@ void AbleChordProcessor::processBlock (juce::AudioBuffer<float>& audio, juce::Mi
     auto& bus = ac::GlobalBus::get();
     const auto round = bus.roundFor (numSamples / sampleRate);
 
-    // Local engine: a stored macro preset overrides the controls as soon as the macros hit it.
-    const mp::Settings* preset = presets.lookup (currentMacroKey());
+    // Local engine: a stored macro preset overrides the controls (and the Multi pattern) as soon
+    // as the macros hit it.
+    const auto* preset = presets.lookup (currentMacroKey());
+    const mp::Settings settings = preset != nullptr ? preset->settings : readSettings();
+    const pt::Compiled* pat = preset != nullptr ? preset->pattern.get() : patternLive.load (std::memory_order_acquire);
     localBuf.clear();
-    engine.processInto (midi, localBuf, numSamples, preset != nullptr ? *preset : readSettings(), t);
+    if (settings.multi != curMulti) // switching engines: release what the other one left sounding
+    {
+        if (settings.multi) engine.flushInto (localBuf, 0);
+        else player.flushInto (localBuf, 0);
+        curMulti = settings.multi;
+    }
+    if (settings.multi)
+        player.process (midi, localBuf, numSamples, settings, mp::PulseEngine::stepSamplesFor (settings, t, sampleRate), pat);
+    else
+        engine.processInto (midi, localBuf, numSamples, settings, t);
 
     // Contribute to the registered global track.
     updateMembership (true);
@@ -322,8 +373,9 @@ void AbleChordProcessor::processBlock (juce::AudioBuffer<float>& audio, juce::Mi
         midi.addEvents (localBuf, 0, numSamples, 0);
     }
 
-    uiRunning = engine.isRunning();
-    uiLastNote = engine.lastInputNote();
+    uiRunning = curMulti ? player.isRunning() : engine.isRunning();
+    uiLastNote = curMulti ? player.lastInputNote() : engine.lastInputNote();
+    uiPatternStep = curMulti ? player.currentStep() : -1;
     uiBpm = t.bpm;
 }
 
@@ -338,6 +390,7 @@ void AbleChordProcessor::processBlockBypassed (juce::AudioBuffer<float>& audio, 
         curMode = OutMode::Local;
         updateMembership (false);
         engine.reset();
+        player.reset();
         midi.addEvents (localBuf, 0, -1, 0);
         wasBypassed = true;
     }
@@ -350,6 +403,7 @@ void AbleChordProcessor::getStateInformation (juce::MemoryBlock& dest)
     if (auto xml = state.createXml())
     {
         xml->addChildElement (presets.toXml().release());
+        xml->addChildElement (pattern.toXml().release());
         copyXmlToBinary (*xml, dest);
     }
 }
@@ -361,12 +415,19 @@ void AbleChordProcessor::setStateInformation (const void* data, int size)
         {
             presets.fromXml (xml->getChildByName ("Presets"));
             xml->deleteAllChildElementsWithTagName ("Presets");
+            {
+                pt::Pattern loaded;
+                loaded.fromXml (xml->getChildByName ("Pattern"));
+                setPattern (loaded);
+                xml->deleteAllChildElementsWithTagName ("Pattern");
+            }
             auto state = juce::ValueTree::fromXml (*xml);
             if (state.hasProperty ("keys"))
                 keysFromString (state["keys"].toString());
             apvts.replaceState (state);
             ac::GlobalBus::get().setName (busId, getPluginName());
             lastTimerKey = currentMacroKey(); // loaded controls already match; don't re-apply
+            patternSyncedVersion = patternVersion.load();
             ++presetsVersion;
         }
 }

@@ -155,7 +155,32 @@ int main (int argc, char** argv)
         }
     }
 
+    if (args.contains ("multi"))
+    {
+        pt::Pattern pat;
+        pat.length = 32;
+        const char* names[] = { "Flash", "Sweep", "Base" };
+        for (int i = 0; i < 3; ++i)
+        {
+            pt::Layer l;
+            l.name = names[i];
+            l.keyVel[(size_t) (11 + i * 11)] = (juce::uint8) (5 + i * 16);
+            pat.layers.push_back (l);
+        }
+        pat.layers[0].fill (0, 1, pat.layers[0].newId());
+        pat.layers[0].fill (4, 5, pat.layers[0].newId());
+        pat.layers[0].fill (8, 9, pat.layers[0].newId());
+        pat.layers[1].fill (2, 7, pat.layers[1].newId());
+        pat.layers[1].fill (12, 19, pat.layers[1].newId());
+        pat.layers[2].fill (0, 31, pat.layers[2].newId());
+        p.setPattern (pat);
+        auto* prm = p.apvts.getParameter ("multi");
+        prm->setValueNotifyingHost (1.0f);
+    }
+
     std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
+    if (args.contains ("multi"))
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (200); // let the editor grow for Multi
     auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
     juce::File f (argc > 1 ? argv[1] : "snapshot.png");
     f.deleteFile();

@@ -45,6 +45,7 @@ struct Settings
     bool retrigger = true;      // fire immediately when output starts
     bool runWhenStopped = true; // synced mode with transport stopped: free-run at host tempo
     bool ledHold = false;       // repeats of an unchanged note keep sounding (no off/on), e.g. steady Launchpad LEDs
+    bool multi = false;         // play the Multi pattern instead of the plain trigger modes
     std::array<juce::uint8, kNumKeys> keyVel {}; // 0 = key not selected, else its velocity
 
     bool operator== (const Settings& o) const
@@ -53,7 +54,7 @@ struct Settings
                && std::abs (velWeight - o.velWeight) < 1.0e-4f && sync == o.sync && division == o.division
                && std::abs (rateHz - o.rateHz) < 1.0e-3 && std::abs (gate - o.gate) < 1.0e-4f && channel == o.channel
                && thru == o.thru && retrigger == o.retrigger && runWhenStopped == o.runWhenStopped && ledHold == o.ledHold
-               && keyVel == o.keyVel;
+               && multi == o.multi && keyVel == o.keyVel;
     }
     bool operator!= (const Settings& o) const { return ! (*this == o); }
 };
@@ -94,6 +95,20 @@ public:
     void allNotesOff() { pendingAllOff = true; }
 
     bool isRunning() const { return running; }
+
+    // Samples per step for the clock settings (shared with the Multi pattern player).
+    static double stepSamplesFor (const Settings& s, const HostTime& t, double sampleRate)
+    {
+        return s.sync ? (60.0 / juce::jmax (1.0, t.bpm)) * divisionQuarters (s.division) * sampleRate
+                      : sampleRate / juce::jlimit (0.01, 1000.0, s.rateHz);
+    }
+
+    // Note-offs for everything sounding, then reset (used when switching to Multi).
+    void flushInto (juce::MidiBuffer& out, int pos)
+    {
+        for (auto& a : active) out.addEvent (juce::MidiMessage::noteOff (a.channel, a.note), pos);
+        reset();
+    }
     int lastInputNote() const { return lastNote; }
 
     // In-place convenience (tests): replaces `midi` with the engine output.

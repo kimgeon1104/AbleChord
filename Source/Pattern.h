@@ -1,0 +1,495 @@
+#pragma once
+// Multi mode: a pattern of layers. Each layer has its own key map (velocity per note) and a row
+// of blocks on a step timeline (1 step = the plugin's clock interval). While a pattern voice
+// plays, every layer whose block covers the current step sounds its keys; a block's first step
+// (re)triggers its notes. On the same pitch at the same time the higher layer wins.
+//
+//  Hold          : plays while a key is held, stops when released.
+//  Trigger Mono  : a press (re)starts the single voice, which plays to the end even if released.
+//  Trigger Poly  : every press starts its own voice; voices overlap (most recent wins ties).
+//  Loop          : at the end, a voice whose key is still held starts over.
+#include "PulseEngine.h"
+#include <map>
+#include <memory>
+
+namespace pt
+{
+constexpr int kMaxLayers = 16;
+constexpr int kMaxSteps = 256;
+constexpr int kMaxVoices = 16;
+
+enum class PlayMode { Hold = 0, TriggerMono = 1, TriggerPoly = 2 };
+
+struct Layer
+{
+    juce::String name;
+    std::array<juce::uint8, 128> keyVel {};       // 0 = key not used
+    std::array<juce::uint16, kMaxSteps> cells {}; // 0 = empty, else block id (a run of one id = one block)
+    juce::uint16 nextId = 1;
+
+    juce::uint16 newId()
+    {
+        if (nextId == 0) nextId = 1;
+        return nextId++;
+    }
+
+    // [start, end] of the block covering `step`, or {-1, -1}.
+    std::pair<int, int> blockAt (int step) const
+    {
+        if (step < 0 || step >= kMaxSteps || cells[(size_t) step] == 0) return { -1, -1 };
+        const auto id = cells[(size_t) step];
+        int a = step, b = step;
+        while (a > 0 && cells[(size_t) a - 1] == id) --a;
+        while (b < kMaxSteps - 1 && cells[(size_t) b + 1] == id) ++b;
+        return { a, b };
+    }
+
+    void fill (int from, int to, juce::uint16 id)
+    {
+        if (from > to) std::swap (from, to);
+        for (int i = juce::jmax (0, from); i <= juce::jmin (kMaxSteps - 1, to); ++i) cells[(size_t) i] = id;
+    }
+
+    void removeBlock (int step)
+    {
+        const auto [a, b] = blockAt (step);
+        if (a >= 0) fill (a, b, 0);
+    }
+
+    bool operator== (const Layer& o) const { return name == o.name && keyVel == o.keyVel && cells == o.cells; }
+};
+
+struct Pattern
+{
+    int length = 16;
+    PlayMode mode = PlayMode::Hold;
+    bool loop = false;
+    std::vector<Layer> layers; // [0] = top (highest priority)
+
+    bool operator== (const Pattern& o) const
+    {
+        return length == o.length && mode == o.mode && loop == o.loop && layers == o.layers;
+    }
+    bool operator!= (const Pattern& o) const { return ! (*this == o); }
+
+    std::unique_ptr<juce::XmlElement> toXml() const
+    {
+        auto e = std::make_unique<juce::XmlElement> ("Pattern");
+        e->setAttribute ("length", length);
+        e->setAttribute ("mode", (int) mode);
+        e->setAttribute ("loop", loop);
+        for (auto& l : layers)
+        {
+            auto* x = e->createNewChildElement ("Layer");
+            x->setAttribute ("name", l.name);
+            juce::StringArray keys, blocks;
+            for (int n = 0; n < 128; ++n)
+                if (l.keyVel[(size_t) n] > 0) keys.add (juce::String (n) + ":" + juce::String (l.keyVel[(size_t) n]));
+            for (int s = 0; s < kMaxSteps;)
+            {
+                if (l.cells[(size_t) s] == 0) { ++s; continue; }
+                const auto [a, b] = l.blockAt (s);
+                blocks.add (juce::String (a) + ":" + juce::String (b - a + 1));
+                s = b + 1;
+            }
+            x->setAttribute ("keys", keys.joinIntoString (","));
+            x->setAttribute ("blocks", blocks.joinIntoString (","));
+        }
+        return e;
+    }
+
+    void fromXml (const juce::XmlElement* e)
+    {
+        *this = {};
+        if (e == nullptr) return;
+        length = juce::jlimit (1, kMaxSteps, e->getIntAttribute ("length", 16));
+        mode = (PlayMode) juce::jlimit (0, 2, e->getIntAttribute ("mode"));
+        loop = e->getBoolAttribute ("loop");
+        for (auto* x : e->getChildWithTagNameIterator ("Layer"))
+        {
+            if ((int) layers.size() >= kMaxLayers) break;
+            Layer l;
+            l.name = x->getStringAttribute ("name");
+            for (auto& part : juce::StringArray::fromTokens (x->getStringAttribute ("keys"), ",", ""))
+            {
+                const int n = part.upToFirstOccurrenceOf (":", false, false).getIntValue();
+                if (n >= 0 && n < 128)
+                    l.keyVel[(size_t) n] = (juce::uint8) juce::jlimit (0, 127, part.fromFirstOccurrenceOf (":", false, false).getIntValue());
+            }
+            for (auto& part : juce::StringArray::fromTokens (x->getStringAttribute ("blocks"), ",", ""))
+            {
+                const int a = part.upToFirstOccurrenceOf (":", false, false).getIntValue();
+                const int len = part.fromFirstOccurrenceOf (":", false, false).getIntValue();
+                if (len > 0) l.fill (a, a + len - 1, l.newId());
+            }
+            layers.push_back (l);
+        }
+    }
+
+    // A one-layer pattern that plays the given keys for the whole length (= plain Hold behaviour).
+    static Pattern fromKeys (const std::array<juce::uint8, 128>& keyVel)
+    {
+        Pattern p;
+        Layer l;
+        l.name = "Layer 1";
+        l.keyVel = keyVel;
+        l.fill (0, p.length - 1, l.newId());
+        p.layers.push_back (l);
+        return p;
+    }
+};
+
+// --- range editing (message thread). Ranges are inclusive steps [a, b]. -------------------
+
+inline void clearRange (Layer& l, int a, int b) { l.fill (a, b, 0); }
+
+inline void fillRange (Layer& l, int a, int b) { l.fill (a, b, l.newId()); }
+
+// Insert n empty steps at `at`, pushing later steps right (steps pushed past the end are lost).
+inline void insertSteps (Layer& l, int at, int n)
+{
+    at = juce::jlimit (0, kMaxSteps, at);
+    n = juce::jlimit (0, kMaxSteps - at, n);
+    for (int i = kMaxSteps - 1; i >= at + n; --i) l.cells[(size_t) i] = l.cells[(size_t) (i - n)];
+    for (int i = at; i < at + n; ++i) l.cells[(size_t) i] = 0;
+}
+
+// Remove steps [a, b], pulling later steps left.
+inline void deleteSteps (Layer& l, int a, int b)
+{
+    if (a > b) std::swap (a, b);
+    a = juce::jlimit (0, kMaxSteps - 1, a);
+    b = juce::jlimit (0, kMaxSteps - 1, b);
+    const int n = b - a + 1;
+    for (int i = a; i < kMaxSteps; ++i) l.cells[(size_t) i] = i + n < kMaxSteps ? l.cells[(size_t) (i + n)] : 0;
+}
+
+// Copied cells of one layer; block ids are only meaningful within the clip.
+struct Clip
+{
+    std::vector<std::vector<juce::uint16>> rows; // one per copied layer
+    int length() const { return rows.empty() ? 0 : (int) rows[0].size(); }
+};
+
+inline std::vector<juce::uint16> copyCells (const Layer& l, int a, int b)
+{
+    if (a > b) std::swap (a, b);
+    std::vector<juce::uint16> v;
+    for (int i = juce::jmax (0, a); i <= juce::jmin (kMaxSteps - 1, b); ++i) v.push_back (l.cells[(size_t) i]);
+    return v;
+}
+
+// Paste cells at `at`, overwriting; each pasted block gets a fresh id so it stays a separate block.
+inline void pasteCells (Layer& l, int at, const std::vector<juce::uint16>& cells)
+{
+    std::map<juce::uint16, juce::uint16> remap;
+    for (int i = 0; i < (int) cells.size(); ++i)
+    {
+        const int s = at + i;
+        if (s < 0 || s >= kMaxSteps) continue;
+        const auto src = cells[(size_t) i];
+        if (src == 0) { l.cells[(size_t) s] = 0; continue; }
+        auto it = remap.find (src);
+        if (it == remap.end()) it = remap.emplace (src, l.newId()).first;
+        l.cells[(size_t) s] = it->second;
+    }
+}
+
+// Read-only form for the audio thread.
+struct Compiled
+{
+    struct L
+    {
+        std::array<juce::uint8, 128> keys {}; // selected key numbers
+        std::array<juce::uint8, 128> vels {};
+        int numKeys = 0;
+        std::array<juce::uint8, kMaxSteps> on {}, start {};
+    };
+
+    int length = 16;
+    PlayMode mode = PlayMode::Hold;
+    bool loop = false;
+    int numLayers = 0;
+    std::array<L, kMaxLayers> layers {};
+
+    static std::shared_ptr<const Compiled> from (const Pattern& p)
+    {
+        auto c = std::make_shared<Compiled>();
+        c->length = juce::jlimit (1, kMaxSteps, p.length);
+        c->mode = p.mode;
+        c->loop = p.loop;
+        c->numLayers = juce::jmin (kMaxLayers, (int) p.layers.size());
+        for (int i = 0; i < c->numLayers; ++i)
+        {
+            const auto& src = p.layers[(size_t) i];
+            auto& dst = c->layers[(size_t) i];
+            for (int n = 0; n < 128; ++n)
+                if (src.keyVel[(size_t) n] > 0)
+                {
+                    dst.keys[(size_t) dst.numKeys] = (juce::uint8) n;
+                    dst.vels[(size_t) dst.numKeys] = src.keyVel[(size_t) n];
+                    ++dst.numKeys;
+                }
+            for (int s = 0; s < c->length; ++s)
+            {
+                const auto id = src.cells[(size_t) s];
+                dst.on[(size_t) s] = id != 0;
+                dst.start[(size_t) s] = id != 0 && (s == 0 || src.cells[(size_t) s - 1] != id);
+            }
+        }
+        return c;
+    }
+};
+
+// Audio-thread player. No allocation after prepare().
+class PatternPlayer
+{
+public:
+    void prepare (double sampleRate)
+    {
+        sr = sampleRate > 0 ? sampleRate : 44100.0;
+        reset();
+    }
+
+    void reset()
+    {
+        for (auto& v : voices) v = {};
+        heldCount = 0;
+        heldNotes.fill (false);
+        sounding.fill ({});
+        order = 0;
+    }
+
+    // Note-offs for everything sounding, then stop all voices.
+    void flushInto (juce::MidiBuffer& out, int pos)
+    {
+        for (int p = 0; p < 128; ++p)
+            if (sounding[(size_t) p].ch > 0) out.addEvent (juce::MidiMessage::noteOff (sounding[(size_t) p].ch, p), pos);
+        reset();
+    }
+
+    bool isRunning() const
+    {
+        for (auto& v : voices) if (v.active) return true;
+        return false;
+    }
+    int lastInputNote() const { return lastNote; }
+
+    // Step of the most recently started voice that is still playing, or -1.
+    int currentStep() const
+    {
+        const Voice* best = nullptr;
+        for (auto& v : voices)
+            if (v.active && (best == nullptr || v.order > best->order)) best = &v;
+        return best != nullptr ? best->step : -1;
+    }
+
+    void process (const juce::MidiBuffer& in, juce::MidiBuffer& out, int numSamples, const mp::Settings& s,
+                  double stepSamples, const Compiled* c)
+    {
+        stepLen = juce::jmax (1.0, stepSamples);
+        auto it = in.cbegin();
+        const auto end = in.cend();
+
+        for (int i = 0; i < numSamples; ++i)
+        {
+            while (it != end && (*it).samplePosition <= i)
+            {
+                const auto msg = (*it).getMessage();
+                if (s.thru) out.addEvent (msg, i);
+                handleInput (msg, c);
+                ++it;
+            }
+            advance (c);
+            if (dirty) resolve (i, out, s, c);
+            for (auto& v : voices) if (v.active) v.pos += 1.0;
+        }
+        for (; it != end; ++it)
+        {
+            const auto msg = (*it).getMessage();
+            if (s.thru) out.addEvent (msg, numSamples - 1);
+            handleInput (msg, c);
+        }
+        if (dirty) resolve (numSamples - 1, out, s, c);
+    }
+
+private:
+    struct Voice
+    {
+        bool active = false, fresh = false;
+        double pos = 0.0;
+        int step = -1, note = 60, vel = 100, trigNote = -1;
+        juce::uint64 order = 0;
+    };
+    struct Sound { juce::uint8 ch = 0, vel = 0; };
+
+    PlayMode mode (const Compiled* c) const { return c != nullptr ? c->mode : PlayMode::Hold; }
+
+    void start (Voice& v, int note, int vel)
+    {
+        v.active = true;
+        v.fresh = true;
+        v.pos = 0.0;
+        v.step = 0;
+        v.note = note;
+        v.vel = vel;
+        v.trigNote = note;
+        v.order = ++order;
+        dirty = true;
+    }
+
+    void handleInput (const juce::MidiMessage& m, const Compiled* c)
+    {
+        if (m.isNoteOn())
+        {
+            const int n = m.getNoteNumber();
+            if (! heldNotes[(size_t) n]) { heldNotes[(size_t) n] = true; ++heldCount; }
+            lastNote = n;
+            lastVel = m.getVelocity();
+            if (c == nullptr || c->numLayers == 0) return;
+
+            switch (mode (c))
+            {
+                case PlayMode::Hold:
+                {
+                    bool any = false;
+                    for (auto& v : voices) any |= v.active;
+                    if (! any) start (voices[0], n, lastVel);
+                    else for (auto& v : voices) if (v.active) { v.note = n; v.vel = lastVel; dirty = true; } // follow the latest key
+                    break;
+                }
+                case PlayMode::TriggerMono:
+                    for (int k = 1; k < kMaxVoices; ++k) voices[(size_t) k].active = false;
+                    start (voices[0], n, lastVel);
+                    break;
+                case PlayMode::TriggerPoly:
+                {
+                    Voice* slot = nullptr;
+                    for (auto& v : voices) if (! v.active) { slot = &v; break; }
+                    if (slot == nullptr) // steal the oldest
+                    {
+                        slot = &voices[0];
+                        for (auto& v : voices) if (v.order < slot->order) slot = &v;
+                    }
+                    start (*slot, n, lastVel);
+                    break;
+                }
+            }
+        }
+        else if (m.isNoteOff() || m.isAllNotesOff() || m.isAllSoundOff())
+        {
+            if (m.isNoteOff())
+            {
+                const int n = m.getNoteNumber();
+                if (heldNotes[(size_t) n]) { heldNotes[(size_t) n] = false; --heldCount; }
+            }
+            else
+            {
+                heldNotes.fill (false);
+                heldCount = 0;
+            }
+            if (mode (c) == PlayMode::Hold && heldCount == 0)
+                for (auto& v : voices)
+                    if (v.active) { v.active = false; dirty = true; }
+        }
+    }
+
+    bool stillHeld (const Voice& v, const Compiled* c) const
+    {
+        return mode (c) == PlayMode::TriggerPoly ? heldNotes[(size_t) v.trigNote] : heldCount > 0;
+    }
+
+    void advance (const Compiled* c)
+    {
+        if (c == nullptr) return;
+        for (auto& v : voices)
+        {
+            if (! v.active) continue;
+            const int step = (int) std::floor (v.pos / stepLen);
+            if (step == v.step) continue;
+            dirty = true;
+            if (step >= c->length)
+            {
+                if (c->loop && stillHeld (v, c))
+                {
+                    v.pos -= c->length * stepLen;
+                    v.step = 0;
+                    v.fresh = true;
+                }
+                else
+                    v.active = false;
+            }
+            else
+            {
+                v.step = step;
+                v.fresh = true;
+            }
+        }
+    }
+
+    // Work out what every pitch should sound like now and emit the difference.
+    void resolve (int pos, juce::MidiBuffer& out, const mp::Settings& s, const Compiled* c)
+    {
+        dirty = false;
+        std::array<int, 128> rank, vel;
+        std::array<juce::uint64, 128> ord {};
+        std::array<bool, 128> fresh {};
+        rank.fill (-1);
+        vel.fill (0);
+
+        if (c != nullptr)
+            for (auto& v : voices)
+            {
+                if (! v.active || v.step < 0 || v.step >= c->length) continue;
+                const float scale = 1.0f - s.velWeight + s.velWeight * (v.vel / 127.0f);
+                for (int li = 0; li < c->numLayers; ++li)
+                {
+                    const auto& L = c->layers[(size_t) li];
+                    if (! L.on[(size_t) v.step]) continue;
+                    const int r = c->numLayers - li; // top layer = highest rank
+                    const bool fr = v.fresh && L.start[(size_t) v.step];
+                    for (int k = 0; k < L.numKeys; ++k)
+                    {
+                        const int key = L.keys[(size_t) k];
+                        const int note = s.pitchMode == mp::PitchMode::Relative ? v.note + (key - mp::kRootNote) : key;
+                        if (note < 0 || note > 127) continue;
+                        if (r > rank[(size_t) note] || (r == rank[(size_t) note] && v.order > ord[(size_t) note]))
+                        {
+                            rank[(size_t) note] = r;
+                            ord[(size_t) note] = v.order;
+                            vel[(size_t) note] = juce::jlimit (1, 127, (int) std::lround (L.vels[(size_t) k] * scale));
+                            fresh[(size_t) note] = fr;
+                        }
+                    }
+                }
+            }
+        for (auto& v : voices) v.fresh = false;
+
+        const auto ch = (juce::uint8) juce::jlimit (1, 16, s.channel);
+        for (int p = 0; p < 128; ++p)
+        {
+            auto& snd = sounding[(size_t) p];
+            if (rank[(size_t) p] < 0)
+            {
+                if (snd.ch > 0) out.addEvent (juce::MidiMessage::noteOff (snd.ch, p), pos);
+                snd = {};
+                continue;
+            }
+            const auto v = (juce::uint8) vel[(size_t) p];
+            const bool same = snd.ch == ch && snd.vel == v;
+            if (same && (! fresh[(size_t) p] || s.ledHold)) continue; // unchanged (LED hold skips retriggers)
+            if (snd.ch > 0) out.addEvent (juce::MidiMessage::noteOff (snd.ch, p), pos);
+            out.addEvent (juce::MidiMessage::noteOn (ch, p, v), pos);
+            snd = { ch, v };
+        }
+    }
+
+    double sr = 44100.0, stepLen = 1.0;
+    std::array<Voice, kMaxVoices> voices {};
+    std::array<bool, 128> heldNotes {};
+    std::array<Sound, 128> sounding {};
+    int heldCount = 0, lastNote = mp::kRootNote, lastVel = 100;
+    juce::uint64 order = 0;
+    bool dirty = false;
+};
+} // namespace pt

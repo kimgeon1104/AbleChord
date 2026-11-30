@@ -32,6 +32,15 @@ struct KeyModel
         changed();
     }
 
+    // Select (or recolour) a key with an explicit velocity and focus it.
+    void paint (int n, int vel)
+    {
+        if (n < 0 || n >= kKeys) return;
+        setVel (n, juce::jlimit (1, 127, vel));
+        focused = n;
+        changed();
+    }
+
     void deselect (int n)
     {
         if (! isOn (n)) return;

@@ -73,15 +73,29 @@ public:
             }
     }
 
+    // Brush painting. The first pad decides the stroke:
+    //   empty pad, or a pad in another colour -> paint stroke: every pad touched gets the brush colour
+    //   pad already in the brush colour        -> erase stroke: every pad touched is removed
+    //   right-click -> erase stroke; Alt+click -> pick that pad's colour as the brush.
+    std::function<int()> getBrush;          // brush velocity (colour index)
+    std::function<void (int)> onEyedrop;    // Alt+click on a lit pad
+
     void mouseDown (const juce::MouseEvent& e) override
     {
         grabKeyboardFocus();
         const int n = padAt (e.position);
         lastPainted = n;
         if (n < 0) { painting = Paint::None; return; }
-        if (e.mods.isPopupMenu()) { painting = Paint::Off; model.deselect (n); }
-        else if (model.isOn (n))  { painting = Paint::None; model.focus (n); }
-        else                      { painting = Paint::On; model.select (n); }
+        const int brush = getBrush ? getBrush() : 100;
+        if (e.mods.isPopupMenu())  { painting = Paint::Off; model.deselect (n); }
+        else if (e.mods.isAltDown())
+        {
+            painting = Paint::None;
+            if (model.isOn (n) && onEyedrop) onEyedrop (model.getVel (n));
+            model.focus (n);
+        }
+        else if (! model.isOn (n) || model.getVel (n) != brush) { painting = Paint::On; model.paint (n, brush); }
+        else { painting = Paint::Off; model.deselect (n); }
         repaint();
     }
 
@@ -89,7 +103,11 @@ public:
     {
         const int n = padAt (e.position);
         if (n < 0 || n == lastPainted || painting == Paint::None) return;
-        if (painting == Paint::On) model.select (n);
+        if (painting == Paint::On)
+        {
+            const int brush = getBrush ? getBrush() : 100;
+            if (model.getVel (n) != brush) model.paint (n, brush);
+        }
         else model.deselect (n);
         lastPainted = n;
         repaint();

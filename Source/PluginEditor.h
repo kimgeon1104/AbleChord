@@ -4,6 +4,7 @@
 #include "LaunchpadGrid.h"
 #include "LayerList.h"
 #include "ColourPicker.h"
+#include "PatternEditor.h"
 
 class AbleChordEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
@@ -68,6 +69,14 @@ private:
     juce::Label defaultVelLbl, keyInfo, modeHint;
     std::unique_ptr<SliderAtt> defaultVelAtt;
     juce::TextButton clearBtn { "Clear" };
+
+    // Multi pattern
+    juce::ToggleButton multiBtn;
+    std::unique_ptr<ButtonAtt> multiAtt;
+    PatternPanel patternPanel { proc };
+    bool shownMulti = false;
+    int editingLayer() const; // pattern layer the keys panel edits, or -1
+    void setKeyVelRouted (int note, int vel);
     int seenKeysVersion = -1, hoverNote = -1;
 
     // Macros & presets

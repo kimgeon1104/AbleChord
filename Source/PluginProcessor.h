@@ -61,6 +61,14 @@ public:
     std::atomic<int> uiLastNote { mp::kRootNote };
     std::atomic<double> uiBpm { 120.0 };
     std::atomic<bool> uiPresetActive { false };
+    std::atomic<int> uiPatternStep { -1 };
+
+    // --- Multi pattern (message thread). Edits go through editPattern(), which republishes it
+    // to the audio thread.
+    const pt::Pattern& getPattern() const { return pattern; }
+    void editPattern (const std::function<void (pt::Pattern&)>& fn);
+    void setPattern (const pt::Pattern& p);
+    std::atomic<int> patternVersion { 0 };
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
@@ -83,13 +91,21 @@ private:
     {
         std::atomic<float>* macro[4] {};
         std::atomic<float> *mode {}, *fireOnRelease {}, *latch {}, *pitchMode {}, *velWeight {}, *sync {}, *division {},
-            *rateHz {}, *gate {}, *channel {}, *thru {}, *retrigger {}, *runStopped {}, *ledHold {}, *regTrack {}, *layer {},
+            *rateHz {}, *gate {}, *channel {}, *thru {}, *retrigger {}, *runStopped {}, *ledHold {}, *multi {}, *regTrack {}, *layer {},
             *outMode {}, *outTrack {};
     } prm;
 
     juce::MidiBuffer localBuf; // engine output, preallocated in prepareToPlay
 
     mp::PulseEngine engine;
+    pt::PatternPlayer player;
+    bool curMulti = false;
+
+    pt::Pattern pattern;
+    std::atomic<const pt::Compiled*> patternLive { nullptr };
+    std::vector<std::shared_ptr<const pt::Compiled>> patternRetired; // keeps recent snapshots alive
+    int patternSyncedVersion = 0;
+    void publishPattern();
     bool wasBypassed = false;
     double sampleRate = 44100.0;
 

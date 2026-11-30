@@ -188,8 +188,7 @@ public:
     // Show a pad's current velocity without applying anything.
     void showIndex (int idx)
     {
-        if (idx < 1 || idx > 127 || ac::isOffVelocity (kind, idx)) { enabled = false; repaint(); return; }
-        enabled = true;
+        if (idx < 1 || idx > 127 || ac::isOffVelocity (kind, idx)) return;
         setIndex (idx, false);
         picked = ac::velocityColour (kind, idx);
         float h, s, b;
@@ -205,7 +204,7 @@ public:
         auto r = getLocalBounds();
         wheel.setBounds (r.removeFromLeft (juce::jmin (r.getHeight(), r.getWidth() - 250)).reduced (2));
         auto right = r.withTrimmedLeft (14);
-        info = right.removeFromTop (100);
+        info = right.removeFromTop (112);
         right.removeFromTop (4);
         const int cols = ac::paletteColumns (kind);
         const int rowsN = ((int) ac::paletteEntries (kind).size() + cols - 1) / cols;
@@ -246,8 +245,8 @@ public:
         g.drawText ("H " + juce::String (juce::roundToInt (h * 360.0f)) + "   S " + juce::String (juce::roundToInt (s * 100.0f))
                         + "%   B " + juce::String (juce::roundToInt (b * 100.0f)) + "%",
                     r.removeFromTop (18), juce::Justification::centredLeft);
-        g.drawText (enabled ? "Picks apply to the focused pad" : "Select a pad first", r.removeFromTop (18),
-                    juce::Justification::centredLeft);
+        g.drawText ("Brush: click/drag pads to paint, same colour = erase", r.removeFromTop (18), juce::Justification::centredLeft);
+        g.drawText ("Alt+click a pad = pick its colour", r.removeFromTop (16), juce::Justification::centredLeft);
 
         // palette swatches
         const auto& entries = ac::paletteEntries (kind);

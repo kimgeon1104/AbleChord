@@ -5,6 +5,7 @@
 #include "LaunchpadLayouts.h"
 #include "TrackBus.h"
 #include "MacroPresets.h"
+#include "Pattern.h"
 #include "LaunchpadPalette.h"
 #include <cstdio>
 
@@ -185,6 +186,101 @@ int main()
         int ons2 = 0; for (auto& x : out2) ons2 += x.on;
         check (ons2 >= 2, "LED hold off: every hit is re-sent (previous behaviour)");
     }
+    // 9c) Multi pattern player
+    {
+        // 2 layers, step = 4800 samples (10 Hz free clock), length 4
+        //   top    layer: note 60 vel 90, block at steps 1-2
+        //   bottom layer: note 60 vel 10 + note 62 vel 20, block at steps 0-3
+        auto makePattern = [] (pt::PlayMode mode, bool loop) {
+            pt::Pattern p;
+            p.length = 4; p.mode = mode; p.loop = loop;
+            pt::Layer top, bottom;
+            top.keyVel[60] = 90; top.fill (1, 2, top.newId());
+            bottom.keyVel[60] = 10; bottom.keyVel[62] = 20; bottom.fill (0, 3, bottom.newId());
+            p.layers = { top, bottom };
+            return p;
+        };
+        auto play = [] (const pt::Pattern& p, std::vector<Ev> input, int blocks, bool ledHold = false) {
+            auto c = pt::Compiled::from (p);
+            pt::PatternPlayer pl; pl.prepare (SR);
+            mp::Settings s; s.sync = false; s.rateHz = 10.0; s.multi = true; s.ledHold = ledHold;
+            std::vector<Ev> out;
+            for (int b = 0; b < blocks; ++b)
+            {
+                juce::MidiBuffer in, o;
+                keys (input) ((long long) b * BS, in);
+                pl.process (in, o, BS, s, 4800.0, c.get());
+                for (const auto m : o)
+                {
+                    auto msg = m.getMessage();
+                    if (msg.isNoteOn() || msg.isNoteOff())
+                        out.push_back ({ (long long) b * BS + m.samplePosition, msg.isNoteOn(), msg.getNoteNumber(), msg.isNoteOn() ? msg.getVelocity() : 0 });
+                }
+            }
+            return out;
+        };
+        auto velAt = [] (const std::vector<Ev>& ev, int note, long long t) { // velocity sounding at time t (0 = off)
+            int v = 0;
+            for (auto& e : ev) if (e.note == note && e.t <= t) v = e.on ? e.vel : 0;
+            return v;
+        };
+
+        // Hold: layered, then stops when released mid-pattern
+        auto h = play (makePattern (pt::PlayMode::Hold, false), { { 0, true, 50, 100 }, { 4800 * 2 + 100, false, 50, 0 } }, 60);
+        check (velAt (h, 60, 100) == 10 && velAt (h, 62, 100) == 20, "Multi Hold: step 0 plays the bottom layer");
+        check (velAt (h, 60, 4800 + 100) == 90 && velAt (h, 62, 4800 + 100) == 20, "Multi: top layer wins on the shared pitch, other pitch stays");
+        check (velAt (h, 60, 4800 * 2 + 200) == 0 && velAt (h, 62, 4800 * 2 + 200) == 0, "Multi Hold: release stops mid-pattern");
+
+        // Trigger Mono: release early, still plays to the end, then stops
+        auto tm = play (makePattern (pt::PlayMode::TriggerMono, false), { { 0, true, 50, 100 }, { 1000, false, 50, 0 } }, 60);
+        check (velAt (tm, 60, 4800 * 3 + 100) == 10 && velAt (tm, 62, 4800 * 4 + 100) == 0,
+               "Multi Trigger: runs to the end after release, then stops");
+
+        // Loop: held -> starts over; Hold without loop stops at the end even if held
+        auto lp = play (makePattern (pt::PlayMode::Hold, true), { { 0, true, 50, 100 } }, 60);
+        check (velAt (lp, 60, 4800 * 5 + 100) == 90, "Multi Loop: still held -> step 1 of the second pass plays");
+        auto nl = play (makePattern (pt::PlayMode::Hold, false), { { 0, true, 50, 100 } }, 60);
+        check (velAt (nl, 62, 4800 * 4 + 100) == 0, "Multi no loop: stops after one pass even while held");
+
+        // Separate adjacent blocks re-trigger (blink); LED hold suppresses same-colour retriggers
+        auto blink = makePattern (pt::PlayMode::Hold, false);
+        blink.layers[1].fill (2, 3, blink.layers[1].newId()); // bottom layer: blocks 0-1 and 2-3
+        auto b1 = play (blink, { { 0, true, 50, 100 } }, 60);
+        int ons62 = 0; for (auto& e : b1) ons62 += e.on && e.note == 62;
+        check (ons62 == 2, "Multi: two adjacent blocks -> note re-sent at the second block");
+        auto b2 = play (blink, { { 0, true, 50, 100 } }, 60, true);
+        int ons62h = 0; for (auto& e : b2) ons62h += e.on && e.note == 62;
+        check (ons62h == 1, "Multi + LED hold: unchanged colour is not re-sent");
+
+        // Trigger Poly: overlapping voices
+        auto poly = makePattern (pt::PlayMode::TriggerPoly, false);
+        auto tp = play (poly, { { 0, true, 50, 100 }, { 4800 * 3 + 100, true, 51, 100 } }, 80);
+        check (velAt (tp, 62, 4800 * 4 + 100) == 20 && velAt (tp, 60, 4800 * 4 + 200) == 90,
+               "Multi Poly: second voice keeps playing after the first one ends");
+
+        // Range tools
+        {
+            pt::Layer l;
+            l.fill (0, 3, l.newId());            // block 0-3
+            pt::insertSteps (l, 2, 2);           // -> 0-1, gap 2-3, 4-5
+            check (l.blockAt (0).second == 1 && l.cells[2] == 0 && l.blockAt (4) == std::make_pair (4, 5),
+                   "Range: insert steps splits a block and pushes the rest right");
+            pt::deleteSteps (l, 2, 3);           // back to 0-1 | 2-3 (same id, adjacent -> one run)
+            check (l.blockAt (0) == std::make_pair (0, 3), "Range: delete steps pulls later steps left");
+            pt::clearRange (l, 1, 2);
+            check (l.blockAt (0) == std::make_pair (0, 0) && l.blockAt (3) == std::make_pair (3, 3), "Range: clear cuts blocks");
+            auto cells = pt::copyCells (l, 0, 3);
+            pt::pasteCells (l, 4, cells);
+            check (l.blockAt (4) == std::make_pair (4, 4) && l.blockAt (7) == std::make_pair (7, 7) && l.cells[4] != l.cells[0],
+                   "Range: paste copies blocks with fresh ids");
+            pt::fillRange (l, 0, 7);
+            check (l.blockAt (0) == std::make_pair (0, 7), "Range: fill makes one block");
+        }
+
+        // XML round trip
+        pt::Pattern q; q.fromXml (makePattern (pt::PlayMode::TriggerPoly, true).toXml().get());
+        check (q == makePattern (pt::PlayMode::TriggerPoly, true), "Multi: pattern XML round trip");
+    }
     // 10) Keyboard velocity editing (KeyModel)
     {
         int vel[128] = {};
@@ -318,14 +414,17 @@ int main()
     // 13) Macro presets
     {
         ac::MacroPresets p;
-        mp::Settings s; s.keyVel[40] = 77; s.mode = mp::Mode::Always; s.gate = 0.9f;
+        mp::Settings s; s.keyVel[40] = 77; s.mode = mp::Mode::Always; s.gate = 0.9f; s.multi = true;
+        pt::Pattern pat; pat.length = 8; pt::Layer l; l.keyVel[11] = 5; l.fill (2, 5, l.newId()); pat.layers = { l };
         const auto k = ac::macroKey (12, 0, 127, 5);
-        p.set (k, s);
-        check (p.lookup (k) != nullptr && p.lookup (k)->keyVel[40] == 77 && p.lookup (ac::macroKey (12, 0, 127, 6)) == nullptr,
+        p.set (k, s, pat);
+        check (p.lookup (k) != nullptr && p.lookup (k)->settings.keyVel[40] == 77 && p.lookup (ac::macroKey (12, 0, 127, 6)) == nullptr,
                "Presets: exact macro combination lookup");
+        check (p.lookup (k)->pattern != nullptr && p.lookup (k)->pattern->layers[0].start[2] == 1 && p.lookup (k)->pattern->length == 8,
+               "Presets: Multi pattern stored with the preset (audio side)");
         auto xml = p.toXml();
         ac::MacroPresets q; q.fromXml (xml.get());
-        check (q.get (k) != nullptr && *q.get (k) == s, "Presets: XML round trip");
+        check (q.get (k) != nullptr && q.get (k)->settings == s && q.get (k)->pattern == pat, "Presets: XML round trip incl. pattern");
         check (ac::macroKeyText (k) == "12/0/127/5", "Presets: key text");
     }
 

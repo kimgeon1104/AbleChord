@@ -9,6 +9,9 @@ constexpr int kAreaH = 284; // keyboard / grid area height
 constexpr int kMacroTop = 284;
 constexpr int kMacroH = 136;
 constexpr int kKeysTop = kMacroTop + kMacroH + 8;
+constexpr int kKeysH = kH - kKeysTop - 10;     // keys panel height
+constexpr int kPatTop = kH - 2;                // Multi pattern panel, same height as Keys
+constexpr int kHMulti = kPatTop + kKeysH + 10; // window height with Multi on
 
 juce::String nn (int n) { return juce::MidiMessage::getMidiNoteName (n, true, true, 3); }
 } // namespace
@@ -124,8 +127,11 @@ AbleChordEditor::AbleChordEditor (AbleChordProcessor& p) : AudioProcessorEditor 
         addAndMakeVisible (*c);
 
     // --- keys: shared model for keyboard and Launchpad views
-    keyModel.getVel = [this] (int n) { return proc.getKeyVel (n); };
-    keyModel.setVel = [this] (int n, int v) { proc.setKeyVel (n, v); };
+    keyModel.getVel = [this] (int n) {
+        const int L = editingLayer();
+        return L >= 0 ? (int) proc.getPattern().layers[(size_t) L].keyVel[(size_t) n] : proc.getKeyVel (n);
+    };
+    keyModel.setVel = [this] (int n, int v) { setKeyVelRouted (n, v); };
     keyModel.getDefaultVel = [this] { return (int) proc.apvts.getRawParameterValue ("defaultVel")->load(); };
     keyModel.onChange = [this] { keysChanged(); };
     keyModel.onDigit = [this] (juce::juce_wchar c) {
@@ -144,10 +150,10 @@ AbleChordEditor::AbleChordEditor (AbleChordProcessor& p) : AudioProcessorEditor 
     addAndMakeVisible (keyView);
     addChildComponent (grid);
     addChildComponent (colours);
-    colours.onPick = [this] (int idx) { keyModel.setFocusedVel (idx); };
+    colours.onPick = nullptr; // the picked colour is the brush for painting pads
     colours.onApplyAll = [this] (int idx) {
         for (int n = 0; n < mp::kNumKeys; ++n)
-            if (proc.getKeyVel (n) > 0) proc.setKeyVel (n, idx);
+            if (keyModel.getVel (n) > 0) setKeyVelRouted (n, idx);
         keysChanged();
     };
 
@@ -193,7 +199,24 @@ AbleChordEditor::AbleChordEditor (AbleChordProcessor& p) : AudioProcessorEditor 
     defaultVelLbl.setColour (juce::Label::textColourId, kDim);
     addAndMakeVisible (defaultVelLbl);
 
-    clearBtn.onClick = [this] { proc.clearKeys(); keyModel.focused = -1; keysChanged(); };
+    clearBtn.onClick = [this] {
+        const int L = editingLayer();
+        if (L >= 0) proc.editPattern ([L] (pt::Pattern& pat) { pat.layers[(size_t) L].keyVel.fill (0); });
+        else proc.clearKeys();
+        keyModel.focused = -1;
+        keysChanged();
+    };
+
+    // --- Multi pattern
+    multiBtn.setButtonText ("Multi");
+    multiBtn.setTooltip ("Play a pattern of layers (timeline below) instead of the plain trigger modes");
+    addAndMakeVisible (multiBtn);
+    multiAtt = std::make_unique<ButtonAtt> (proc.apvts, "multi", multiBtn);
+    addChildComponent (patternPanel);
+    patternPanel.context().onSelect = [this] { keyModel.focused = -1; keysChanged(); };
+    patternPanel.onPatternChanged = [this] { keysChanged(); };
+    grid.getBrush = [this] { return colours.getIndex(); };
+    grid.onEyedrop = [this] (int v) { colours.showIndex (v); };
     addAndMakeVisible (clearBtn);
 
     for (auto* l : { &keyInfo, &modeHint })
@@ -274,7 +297,7 @@ void AbleChordEditor::updateKeyInfo()
     int count = 0;
     juce::StringArray names;
     for (int n = 0; n < mp::kNumKeys; ++n)
-        if (const int v = proc.getKeyVel (n); v > 0)
+        if (const int v = keyModel.getVel (n); v > 0)
         {
             ++count;
             if (names.size() < 10)
@@ -286,11 +309,13 @@ void AbleChordEditor::updateKeyInfo()
     {
         txt << nn (hoverNote) << " [" << hoverNote << "]";
         if (rel) txt << " (" << (hoverNote - mp::kRootNote >= 0 ? "+" : "") << (hoverNote - mp::kRootNote) << ")";
-        const int v = proc.getKeyVel (hoverNote);
+        const int v = keyModel.getVel (hoverNote);
         txt << (v > 0 ? "   vel " + juce::String (v) : juce::String ("   off"));
     }
     else
     {
+        if (const int L = editingLayer(); L >= 0)
+            txt << "[" << proc.getPattern().layers[(size_t) L].name << "]  ";
         txt << count << " key" << (count == 1 ? "" : "s");
         if (count > 0) txt << ":  " << names.joinIntoString (rel ? " " : ", ") << (count > 10 ? " ..." : "");
     }
@@ -348,14 +373,8 @@ void AbleChordEditor::keysChanged()
     focusLbl.setText (on ? "Key " + nn (f) + " (" + juce::String (f) + ")  vel" : juce::String ("Select a key  vel"),
                       juce::dontSendNotification);
     if (! velEdit.hasKeyboardFocus (false))
-        velEdit.setText (on ? juce::String (proc.getKeyVel (f)) : juce::String(), juce::dontSendNotification);
+        velEdit.setText (on ? juce::String (keyModel.getVel (f)) : juce::String(), juce::dontSendNotification);
     velEdit.setEnabled (on);
-    const int v = on ? proc.getKeyVel (f) : 0;
-    if (f != colourFocus || v != colours.getIndex()) // don't snap the wheel while it is being dragged
-    {
-        colours.showIndex (v);
-        colourFocus = f;
-    }
     keyboard.repaint();
     grid.repaint();
     updateKeyInfo();
@@ -367,11 +386,12 @@ void AbleChordEditor::refreshPresets()
     presetKeys.clear();
     presetBox.clear (juce::dontSendNotification);
     int id = 1;
-    for (auto& [k, s] : all)
+    for (auto& [k, en] : all)
     {
         int count = 0;
-        for (auto v : s.keyVel) count += v > 0;
-        presetBox.addItem (ac::macroKeyText (k) + "   (" + juce::String (count) + " keys)", id++);
+        for (auto v : en.settings.keyVel) count += v > 0;
+        presetBox.addItem (ac::macroKeyText (k) + (en.settings.multi ? "   (Multi, " + juce::String ((int) en.pattern.layers.size()) + " layers)"
+                                                                     : "   (" + juce::String (count) + " keys)"), id++);
         presetKeys.push_back (k);
     }
     presetBox.setTextWhenNothingSelected ("Stored presets (" + juce::String ((int) all.size()) + ")");
@@ -432,9 +452,46 @@ void AbleChordEditor::moveSelfToTop()
     refreshTracks();
 }
 
+int AbleChordEditor::editingLayer() const
+{
+    if (proc.apvts.getRawParameterValue ("multi")->load() < 0.5f) return -1;
+    const int n = (int) proc.getPattern().layers.size();
+    return n > 0 ? juce::jlimit (0, n - 1, patternPanel.selectedLayer()) : -1;
+}
+
+void AbleChordEditor::setKeyVelRouted (int note, int vel)
+{
+    const int L = editingLayer();
+    if (L >= 0)
+        proc.editPattern ([=] (pt::Pattern& pat) { pat.layers[(size_t) L].keyVel[(size_t) note] = (juce::uint8) juce::jlimit (0, 127, vel); });
+    else
+        proc.setKeyVel (note, vel);
+}
+
 void AbleChordEditor::timerCallback()
 {
     updateEnablement();
+
+    // Multi: grow the window by the pattern panel.
+    const bool multi = proc.apvts.getRawParameterValue ("multi")->load() > 0.5f;
+    if (multi != shownMulti)
+    {
+        shownMulti = multi;
+        patternPanel.setVisible (multi);
+        setSize (kW, multi ? kHMulti : kH);
+        keyModel.focused = -1;
+        keysChanged();
+    }
+    if (multi)
+    {
+        const double bpm = proc.uiBpm.load();
+        const bool synced = sync.getToggleState();
+        const double ms = synced ? 60000.0 / juce::jmax (1.0, bpm) * mp::divisionQuarters (division.getSelectedItemIndex())
+                                 : 1000.0 / juce::jmax (0.01, (double) rate.slider.getValue());
+        patternPanel.setStepInfo ("1 step = " + (synced ? division.getText() + " @ " + juce::String (bpm, 1) + " BPM"
+                                                         : juce::String (rate.slider.getValue(), 2) + " Hz")
+                                  + "  (" + juce::String (ms, 1) + " ms)");
+    }
     if (proc.presetsVersion.load() != seenPresetsVersion || proc.currentMacroKey() != seenMacroKey)
         refreshPresets();
     if (++trackTick % 5 == 0) refreshTracks();
@@ -473,7 +530,8 @@ void AbleChordEditor::paint (juce::Graphics& g)
     g.fillRoundedRectangle (10.0f, 164.0f, kMainW - 20.0f, 112.0f, 6.0f);
     g.fillRoundedRectangle (10.0f, (float) kMacroTop, kMainW - 20.0f, (float) kMacroH, 6.0f);
     g.fillRoundedRectangle (10.0f, (float) kKeysTop, kMainW - 20.0f, (float) (kH - kKeysTop - 10), 6.0f);
-    g.fillRoundedRectangle ((float) kMainW - 2.0f, 44.0f, (float) kSideW - 8.0f, (float) (kH - 54), 6.0f); // global track + layers sidebar
+    if (shownMulti) g.fillRoundedRectangle (10.0f, (float) kPatTop, kMainW - 20.0f, (float) kKeysH, 6.0f);
+    g.fillRoundedRectangle ((float) kMainW - 2.0f, 44.0f, (float) kSideW - 8.0f, (float) (getHeight() - 54), 6.0f); // global track + layers sidebar
     g.setColour (kDim);
     g.setFont (juce::FontOptions (11.0f));
     g.drawText ("GLOBAL TRACK", kMainW + 8, 48, 200, 14, juce::Justification::centredLeft);
@@ -538,9 +596,10 @@ void AbleChordEditor::resized()
     // --- Keys
     y = kKeysTop + 20;
     viewBox.setBounds (20, y, 110, 24);
-    layoutBox.setBounds (138, y, 290, 24);
-    defaultVelLbl.setBounds (434, y, 56, 24);
-    defaultVel.setBounds (490, y, 80, 24);
+    multiBtn.setBounds (136, y, 66, 24);
+    layoutBox.setBounds (206, y, 236, 24);
+    defaultVelLbl.setBounds (446, y, 50, 24);
+    defaultVel.setBounds (496, y, 74, 24);
     clearBtn.setBounds (576, y, 52, 24);
     focusLbl.setBounds (632, y, 188, 24);
     velEdit.setBounds (824, y, 56, 24);
@@ -567,6 +626,7 @@ void AbleChordEditor::resized()
 
     layersTitle.setBounds (sx - 2, 236, sw, 16);
     layersHint.setBounds (sx - 2, 254, sw, 40);
-    layersView.setBounds (sx, 300, sw + 4, kH - 300 - 18);
+    layersView.setBounds (sx, 300, sw + 4, getHeight() - 300 - 18);
+    patternPanel.setBounds (20, kPatTop + 6, kMainW - 40, kKeysH - 14);
     layers.setSize (layersView.getMaximumVisibleWidth(), juce::jmax (layersView.getHeight(), layers.getHeight()));
 }

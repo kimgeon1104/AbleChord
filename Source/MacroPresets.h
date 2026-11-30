@@ -1,8 +1,10 @@
 #pragma once
 // Macro presets: each combination of the 4 macro values (0..127 each) can hold a full set of
-// local settings (mode, clock, keys, ...). When the macros land on a stored combination the
-// audio thread uses that preset immediately; the message thread mirrors it into the controls.
+// local settings (mode, clock, keys, Multi pattern ...). When the macros land on a stored
+// combination the audio thread uses that preset immediately; the message thread mirrors it
+// into the controls.
 #include "PulseEngine.h"
+#include "Pattern.h"
 #include <atomic>
 #include <map>
 #include <memory>
@@ -24,21 +26,37 @@ inline juce::String macroKeyText (juce::uint32 k)
 class MacroPresets
 {
 public:
-    ~MacroPresets() = default;
+    struct Entry
+    {
+        mp::Settings settings;
+        pt::Pattern pattern;
+        std::shared_ptr<const pt::Compiled> compiled;
+    };
+
+    // What the audio thread sees.
+    struct Live
+    {
+        mp::Settings settings;
+        std::shared_ptr<const pt::Compiled> pattern;
+    };
 
     // --- message thread
-    void set (juce::uint32 key, const mp::Settings& s) { store[key] = s; publish(); }
+    void set (juce::uint32 key, const mp::Settings& s, const pt::Pattern& p)
+    {
+        store[key] = { s, p, pt::Compiled::from (p) };
+        publish();
+    }
     void remove (juce::uint32 key) { store.erase (key); publish(); }
     void clear() { store.clear(); publish(); }
-    const mp::Settings* get (juce::uint32 key) const
+    const Entry* get (juce::uint32 key) const
     {
         auto it = store.find (key);
         return it != store.end() ? &it->second : nullptr;
     }
-    const std::map<juce::uint32, mp::Settings>& all() const { return store; }
+    const std::map<juce::uint32, Entry>& all() const { return store; }
 
     // --- audio thread (lock-free)
-    const mp::Settings* lookup (juce::uint32 key) const
+    const Live* lookup (juce::uint32 key) const
     {
         const auto* t = live.load (std::memory_order_acquire);
         if (t == nullptr) return nullptr;
@@ -50,8 +68,9 @@ public:
     std::unique_ptr<juce::XmlElement> toXml() const
     {
         auto root = std::make_unique<juce::XmlElement> ("Presets");
-        for (auto& [k, s] : store)
+        for (auto& [k, en] : store)
         {
+            const auto& s = en.settings;
             auto* e = root->createNewChildElement ("P");
             e->setAttribute ("key", (int) k);
             e->setAttribute ("mode", (int) s.mode);
@@ -68,10 +87,12 @@ public:
             e->setAttribute ("retrigger", s.retrigger);
             e->setAttribute ("runStopped", s.runWhenStopped);
             e->setAttribute ("ledHold", s.ledHold);
+            e->setAttribute ("multi", s.multi);
             juce::StringArray keys;
             for (int n = 0; n < mp::kNumKeys; ++n)
                 if (s.keyVel[(size_t) n] > 0) keys.add (juce::String (n) + ":" + juce::String (s.keyVel[(size_t) n]));
             e->setAttribute ("keys", keys.joinIntoString (","));
+            e->addChildElement (en.pattern.toXml().release());
         }
         return root;
     }
@@ -97,32 +118,36 @@ public:
                 s.retrigger = e->getBoolAttribute ("retrigger", true);
                 s.runWhenStopped = e->getBoolAttribute ("runStopped", true);
                 s.ledHold = e->getBoolAttribute ("ledHold", false);
+                s.multi = e->getBoolAttribute ("multi", false);
                 for (auto& part : juce::StringArray::fromTokens (e->getStringAttribute ("keys"), ",", ""))
                 {
                     const int n = part.upToFirstOccurrenceOf (":", false, false).getIntValue();
                     if (n >= 0 && n < mp::kNumKeys)
                         s.keyVel[(size_t) n] = (juce::uint8) juce::jlimit (0, 127, part.fromFirstOccurrenceOf (":", false, false).getIntValue());
                 }
-                store[(juce::uint32) e->getIntAttribute ("key")] = s;
+                pt::Pattern pat;
+                pat.fromXml (e->getChildByName ("Pattern"));
+                store[(juce::uint32) e->getIntAttribute ("key")] = { s, pat, pt::Compiled::from (pat) };
             }
         publish();
     }
 
 private:
-    using Table = std::vector<std::pair<juce::uint32, mp::Settings>>;
+    using Table = std::vector<std::pair<juce::uint32, Live>>;
 
     // Swap in a new immutable table. The audio thread holds a table pointer for at most one
-    // block, and publishes come from a ~15 Hz timer, so keeping the last 16 tables alive
-    // (about a second) is enough to never free one that is still being read.
+    // block; old tables (and the compiled patterns they share) stay alive for the last 64
+    // publishes, far longer than any block.
     void publish()
     {
-        auto t = std::make_unique<Table> (store.begin(), store.end());
+        auto t = std::make_unique<Table>();
+        for (auto& [k, en] : store) t->push_back ({ k, Live { en.settings, en.compiled } });
         live.store (t.get(), std::memory_order_release);
         retired.push_back (std::move (t));
-        if (retired.size() > 16) retired.erase (retired.begin());
+        if (retired.size() > 64) retired.erase (retired.begin());
     }
 
-    std::map<juce::uint32, mp::Settings> store;
+    std::map<juce::uint32, Entry> store;
     std::atomic<const Table*> live { nullptr };
     std::vector<std::unique_ptr<Table>> retired;
 };
