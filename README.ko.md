@@ -42,6 +42,7 @@ Live에는 VST용 "MIDI 이펙트" 슬롯이 없다. 그래서 AbleChord는 **�
 | **Mode: Always** | 입력과 관계없이 항상 출력한다. |
 | Pitch Mode: Absolute | 입력 음높이는 무시한다. 입력 신호가 들어오면 건반에서 선택한 음을 그대로 출력한다. |
 | Pitch Mode: Relative | 기준 입력값은 **C2**다. 선택한 건반이 C2에서 떨어진 만큼(+/−) 입력 노트를 옮겨서 출력한다. 예를 들어 C2, E2, G2(0, +4, +7)를 선택하고 D3를 치면 D3, F#3, A3가 나간다. 입력이 아직 없으면 C2를 입력으로 간주한다. |
+| Poly input | 켜면(기본값) 누르고 있는 모든 키가 입력이 된다. Relative 모드에서는 키마다 선택한 건반을 그 키 기준으로 옮겨서 낸다(패드 2개 = 코드 2개). 동작 중에 누른 키는 바로 합류하고, 뗀 키는 빠진다. Multi Hold에서는 키마다 패턴이 따로 돈다. 끄면 마지막 키 하나만 쓴다. |
 | In-Vel Wt | 입력 velocity를 반영하는 비율이다. 0%면 Key의 velocity를 고정으로 쓴다. 100%면 `건반 vel × 입력 vel / 127`로 건반 간 비율을 유지한 채 세기를 따라간다. |
 
 Release 모드 조합:
@@ -207,7 +208,7 @@ JUCE는 `../LoopbackMixer/JUCE`가 있으면 그것을 쓰고, 없으면 configu
 
 > 이전 이름은 MidiPulse다. 플러그인 ID는 그대로 유지했으므로 MidiPulse로 저장한 Live 세트도 그대로 열린다.
 
-- `build/AbleChordTest_artefacts/Release/AbleChordTest.exe`: 타이밍 엔진 오프라인 테스트(76개)
+- `build/AbleChordTest_artefacts/Release/AbleChordTest.exe`: 타이밍 엔진 오프라인 테스트(81개)
 - `build/AbleChordShot_artefacts/Release/AbleChordShot.exe out.png [rel] [lp] [drum]`: UI 스냅샷 렌더.
   `AbleChordShot.exe x bus`: 인스턴스 3개로 전역 트랙 통합 점검.
   `AbleChordShot.exe x drag`: 레이어 목록의 홀드 후 드래그 점검.

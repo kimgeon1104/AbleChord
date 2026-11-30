@@ -52,8 +52,8 @@ private:
     juce::Label modeLbl, pitchModeLbl, divisionLbl;
     std::unique_ptr<ComboAtt> modeAtt, pitchModeAtt, divisionAtt;
 
-    juce::ToggleButton fireOnRelease, latch, sync, retrigger, runStopped, thru, ledHold;
-    std::unique_ptr<ButtonAtt> fireOnReleaseAtt, latchAtt, syncAtt, retriggerAtt, runStoppedAtt, thruAtt, ledHoldAtt;
+    juce::ToggleButton fireOnRelease, latch, sync, retrigger, runStopped, thru, ledHold, polyInput;
+    std::unique_ptr<ButtonAtt> fireOnReleaseAtt, latchAtt, syncAtt, retriggerAtt, runStoppedAtt, thruAtt, ledHoldAtt, polyInputAtt;
 
     Labeled velWeight, rate, gate, channel;
 

@@ -95,7 +95,7 @@ private:
     {
         std::atomic<float>* macro[4] {};
         std::atomic<float> *mode {}, *fireOnRelease {}, *latch {}, *pitchMode {}, *velWeight {}, *sync {}, *division {},
-            *rateHz {}, *gate {}, *channel {}, *thru {}, *retrigger {}, *runStopped {}, *ledHold {}, *multi {}, *regTrack {}, *layer {},
+            *rateHz {}, *gate {}, *channel {}, *thru {}, *retrigger {}, *runStopped {}, *ledHold {}, *multi {}, *polyInput {}, *regTrack {}, *layer {},
             *outMode {}, *outTrack {};
     } prm;
 

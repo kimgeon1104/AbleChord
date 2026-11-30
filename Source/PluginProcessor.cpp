@@ -20,7 +20,7 @@ AbleChordProcessor::AbleChordProcessor()
     prm.division = get ("division");   prm.rateHz = get ("rateHz");
     prm.gate = get ("gate");           prm.channel = get ("channel");
     prm.thru = get ("thru");           prm.retrigger = get ("retrigger");
-    prm.runStopped = get ("runStopped"); prm.ledHold = get ("ledHold"); prm.multi = get ("multi");
+    prm.runStopped = get ("runStopped"); prm.ledHold = get ("ledHold"); prm.multi = get ("multi"); prm.polyInput = get ("polyInput");
     prm.regTrack = get ("regTrack");   prm.layer = get ("layer");
     prm.outMode = get ("outMode");     prm.outTrack = get ("outTrack");
     localBuf.ensureSize (16384);
@@ -97,6 +97,7 @@ void AbleChordProcessor::applySettings (const mp::Settings& s)
     set ("runStopped", s.runWhenStopped ? 1.0f : 0.0f);
     set ("ledHold", s.ledHold ? 1.0f : 0.0f);
     set ("multi", s.multi ? 1.0f : 0.0f);
+    set ("polyInput", s.polyInput ? 1.0f : 0.0f);
     for (int n = 0; n < mp::kNumKeys; ++n)
         keyVel[(size_t) n] = s.keyVel[(size_t) n];
     ++keysVersion;
@@ -226,6 +227,7 @@ APVTS::ParameterLayout AbleChordProcessor::createLayout()
     l.add (std::make_unique<AudioParameterBool> (ParameterID { "runStopped", 1 }, "Run When Stopped", true));
     l.add (std::make_unique<AudioParameterBool> (ParameterID { "ledHold", 1 }, "LED Hold", false));
     l.add (std::make_unique<AudioParameterBool> (ParameterID { "multi", 1 }, "Multi", false));
+    l.add (std::make_unique<AudioParameterBool> (ParameterID { "polyInput", 1 }, "Poly Input", true));
     l.add (std::make_unique<AudioParameterInt> (ParameterID { "defaultVel", 1 }, "Default Velocity", 1, 127, 100));
 
     l.add (std::make_unique<AudioParameterInt> (
@@ -255,6 +257,7 @@ mp::Settings AbleChordProcessor::readSettings() const
     s.runWhenStopped = prm.runStopped->load() > 0.5f;
     s.ledHold = prm.ledHold->load() > 0.5f;
     s.multi = prm.multi->load() > 0.5f;
+    s.polyInput = prm.polyInput->load() > 0.5f;
     for (int n = 0; n < mp::kNumKeys; ++n)
         s.keyVel[(size_t) n] = (juce::uint8) keyVel[(size_t) n].load (std::memory_order_relaxed);
     return s;

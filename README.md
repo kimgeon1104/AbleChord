@@ -41,6 +41,7 @@ and another track picks up the MIDI it generates.
 | **Mode: Always** | Always outputs, regardless of input. |
 | Pitch Mode: Absolute | Input pitch is ignored. Any input triggers the selected keys exactly as chosen. |
 | Pitch Mode: Relative | The reference input is **C2**. Each selected key's distance from C2 (+/−) is applied to the input note. Select C2, E2, G2 (0, +4, +7) and play D3 to get D3, F#3, A3. Before any input arrives, C2 is used as the input. |
+| Poly input | On (default): every held key is an input. In Relative mode each held key plays the selected keys shifted from it (two pads = two chords; a key pressed while running joins at once, a released key drops out). In Multi Hold every key runs its own pattern voice. Off: only the last key counts. |
 | In-Vel Wt | How much input velocity counts. 0%: each key's own velocity, fixed. 100%: `key vel × input vel / 127`, so the balance between keys is kept while following how hard you play. |
 
 Release mode combinations:
@@ -210,7 +211,7 @@ Requires Visual Studio 2022 Build Tools, CMake and Ninja.
 JUCE is taken from `../LoopbackMixer/JUCE` if it exists, otherwise JUCE 8.0.4 is downloaded at configure time.
 Pass `-DJUCE_DIR=<path>` to use another JUCE checkout.
 
-- `build/AbleChordTest_artefacts/Release/AbleChordTest.exe`: offline tests of the timing engine (76 tests)
+- `build/AbleChordTest_artefacts/Release/AbleChordTest.exe`: offline tests of the timing engine (81 tests)
 - `build/AbleChordShot_artefacts/Release/AbleChordShot.exe out.png [rel] [lp] [drum]`: renders the editor to a PNG;
   `AbleChordShot.exe x bus` runs three instances against one global track as an integration check;
   `AbleChordShot.exe x drag` checks hold-and-drag reordering in the layer list;

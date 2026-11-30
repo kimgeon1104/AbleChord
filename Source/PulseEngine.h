@@ -46,6 +46,7 @@ struct Settings
     bool runWhenStopped = true; // synced mode with transport stopped: free-run at host tempo
     bool ledHold = false;       // repeats of an unchanged note keep sounding (no off/on), e.g. steady Launchpad LEDs
     bool multi = false;         // play the Multi pattern instead of the plain trigger modes
+    bool polyInput = true;      // every held input key counts (Relative chords, one pattern voice per key)
     std::array<juce::uint8, kNumKeys> keyVel {}; // 0 = key not selected, else its velocity
 
     bool operator== (const Settings& o) const
@@ -54,7 +55,7 @@ struct Settings
                && std::abs (velWeight - o.velWeight) < 1.0e-4f && sync == o.sync && division == o.division
                && std::abs (rateHz - o.rateHz) < 1.0e-3 && std::abs (gate - o.gate) < 1.0e-4f && channel == o.channel
                && thru == o.thru && retrigger == o.retrigger && runWhenStopped == o.runWhenStopped && ledHold == o.ledHold
-               && multi == o.multi && keyVel == o.keyVel;
+               && multi == o.multi && polyInput == o.polyInput && keyVel == o.keyVel;
     }
     bool operator!= (const Settings& o) const { return ! (*this == o); }
 };
@@ -74,6 +75,7 @@ public:
     {
         sr = sampleRate > 0 ? sampleRate : 44100.0;
         held.reserve (kNumKeys);    // never grow on the audio thread
+        chord.reserve (kNumKeys);
         active.reserve (kNumKeys * 2);
         scratchOut.ensureSize (16384);
         reset();
@@ -232,9 +234,14 @@ private:
             const int n = m.getNoteNumber();
             removeHeld (n);
             held.push_back ({ n, m.getVelocity() });
+            chord.assign (held.begin(), held.end()); // capacity reserved: no allocation
             lastNote = n;
             lastVel = m.getVelocity();
+            const bool wasRunning = running;
             onNoteOn (pos, s, stepSamples, out);
+            // Poly input: a key added while running joins at once instead of at the next step.
+            if (wasRunning && running && s.polyInput && s.pitchMode == PitchMode::Relative)
+                fire (pos, s, stepSamples, out);
         }
         else if (m.isNoteOff())
         {
@@ -243,6 +250,7 @@ private:
             {
                 lastNote = held.back().note; // last-note priority
                 lastVel = held.back().vel;
+                chord.assign (held.begin(), held.end()); // released keys leave the chord
             }
             if (held.empty())
                 onAllReleased (pos, s, stepSamples, out);
@@ -320,19 +328,27 @@ private:
             gateSamples = (long long) (stepSamples * 1.5) + 1;
 
         const int ch = juce::jlimit (1, 16, s.channel);
-        const float scale = 1.0f - s.velWeight + s.velWeight * (lastVel / 127.0f);
-
         // What this hit should sound: velocity per note (0 = not part of it).
         std::array<juce::uint8, 128> want {};
-        for (int k = 0; k < kNumKeys; ++k)
-        {
-            const int keyVel = s.keyVel[(size_t) k];
-            if (keyVel == 0) continue;
-            // Absolute: the selected key itself. Relative: input note shifted by (key - C2).
-            const int note = s.pitchMode == PitchMode::Relative ? lastNote + (k - kRootNote) : k;
-            if (note < 0 || note > 127 || want[(size_t) note] != 0) continue;
-            want[(size_t) note] = (juce::uint8) juce::jlimit (1, 127, (int) std::lround (keyVel * scale));
-        }
+        auto addInput = [&] (int inNote, int inVel) {
+            const float sc = 1.0f - s.velWeight + s.velWeight * (inVel / 127.0f);
+            for (int k = 0; k < kNumKeys; ++k)
+            {
+                const int keyVel = s.keyVel[(size_t) k];
+                if (keyVel == 0) continue;
+                // Absolute: the selected key itself. Relative: input note shifted by (key - C2).
+                const int note = s.pitchMode == PitchMode::Relative ? inNote + (k - kRootNote) : k;
+                if (note < 0 || note > 127) continue;
+                const auto v = (juce::uint8) juce::jlimit (1, 127, (int) std::lround (keyVel * sc));
+                want[(size_t) note] = juce::jmax (want[(size_t) note], v); // overlapping inputs: loudest wins
+            }
+        };
+        // Poly input + Relative: every held key (or the last chord, when latched) is an input.
+        const auto& inputs = held.empty() ? chord : held;
+        if (s.polyInput && s.pitchMode == PitchMode::Relative && ! inputs.empty())
+            for (auto& h : inputs) addInput (h.note, h.vel);
+        else
+            addInput (lastNote, lastVel);
 
         // Notes still sounding: with LED hold an unchanged note is kept (just extended);
         // anything else is cut so repeated pitches never overlap.
@@ -371,6 +387,7 @@ private:
     double sr = 44100.0;
     juce::MidiBuffer scratchOut;
     std::vector<Held> held;
+    std::vector<Held> chord; // keys held together most recently (kept after release for latch / one-shot)
     std::vector<Active> active;
     int lastNote = kRootNote, lastVel = 100;
     bool running = false;

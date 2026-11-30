@@ -4,7 +4,7 @@
 // plays, every layer whose block covers the current step sounds its keys; a block's first step
 // (re)triggers its notes. On the same pitch at the same time the higher layer wins.
 //
-//  Hold          : plays while a key is held, stops when released.
+//  Hold          : plays while a key is held, stops when released (poly input: one voice per key).
 //  Trigger Mono  : a press (re)starts the single voice, which plays to the end even if released.
 //  Trigger Poly  : every press starts its own voice; voices overlap (most recent wins ties).
 //  Loop          : at the end, a voice whose key is still held starts over.
@@ -409,6 +409,7 @@ public:
                   double stepSamples, const Compiled* c)
     {
         stepLen = juce::jmax (1.0, stepSamples);
+        polyInput = s.polyInput;
         auto it = in.cbegin();
         const auto end = in.cend();
 
@@ -446,6 +447,14 @@ private:
 
     PlayMode mode (const Compiled* c) const { return c != nullptr ? c->mode : PlayMode::Hold; }
 
+    Voice& freeSlot()
+    {
+        for (auto& v : voices) if (! v.active) return v;
+        Voice* oldest = &voices[0]; // all busy: steal the oldest
+        for (auto& v : voices) if (v.order < oldest->order) oldest = &v;
+        return *oldest;
+    }
+
     void start (Voice& v, int note, int vel)
     {
         v.active = true;
@@ -473,6 +482,13 @@ private:
             {
                 case PlayMode::Hold:
                 {
+                    if (polyInput) // every held key plays its own voice
+                    {
+                        bool has = false;
+                        for (auto& v : voices) has |= v.active && v.trigNote == n;
+                        if (! has) start (freeSlot(), n, lastVel);
+                        break;
+                    }
                     bool any = false;
                     for (auto& v : voices) any |= v.active;
                     if (! any) start (voices[0], n, lastVel);
@@ -484,17 +500,8 @@ private:
                     start (voices[0], n, lastVel);
                     break;
                 case PlayMode::TriggerPoly:
-                {
-                    Voice* slot = nullptr;
-                    for (auto& v : voices) if (! v.active) { slot = &v; break; }
-                    if (slot == nullptr) // steal the oldest
-                    {
-                        slot = &voices[0];
-                        for (auto& v : voices) if (v.order < slot->order) slot = &v;
-                    }
-                    start (*slot, n, lastVel);
+                    start (freeSlot(), n, lastVel);
                     break;
-                }
             }
         }
         else if (m.isNoteOff() || m.isAllNotesOff() || m.isAllSoundOff())
@@ -509,15 +516,20 @@ private:
                 heldNotes.fill (false);
                 heldCount = 0;
             }
-            if (mode (c) == PlayMode::Hold && heldCount == 0)
+            if (mode (c) == PlayMode::Hold)
                 for (auto& v : voices)
-                    if (v.active) { v.active = false; dirty = true; }
+                    if (v.active && (heldCount == 0 || (polyInput && ! heldNotes[(size_t) v.trigNote])))
+                    {
+                        v.active = false; // poly input: only the released key's voice stops
+                        dirty = true;
+                    }
         }
     }
 
     bool stillHeld (const Voice& v, const Compiled* c) const
     {
-        return mode (c) == PlayMode::TriggerPoly ? heldNotes[(size_t) v.trigNote] : heldCount > 0;
+        const bool perKey = mode (c) == PlayMode::TriggerPoly || (mode (c) == PlayMode::Hold && polyInput);
+        return perKey ? heldNotes[(size_t) v.trigNote] : heldCount > 0;
     }
 
     void advance (const Compiled* c)
@@ -632,5 +644,6 @@ private:
     int heldCount = 0, lastNote = mp::kRootNote, lastVel = 100;
     juce::uint64 order = 0;
     bool dirty = false;
+    bool polyInput = true;
 };
 } // namespace pt

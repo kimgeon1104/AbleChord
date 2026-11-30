@@ -344,6 +344,62 @@ int main()
         auto back = pt::Pattern {}; back.fromXml (pat.toXml().get());
         check (back == pat, "GIF: animation layer XML round trip");
     }
+    // 9e) Poly input: several held keys at once
+    {
+        auto velAt = [] (const std::vector<Ev>& ev, int note, long long t) {
+            int v = 0;
+            for (auto& e : ev) if (e.note == note && e.t <= t) v = e.on ? e.vel : 0;
+            return v;
+        };
+        auto relChord = [] (bool poly) {
+            auto s = base(); s.keyVel = {}; s.keyVel[48] = 100; s.keyVel[52] = 80; // +0, +4
+            s.pitchMode = mp::PitchMode::Relative; s.gate = 1.0f; s.ledHold = true; s.polyInput = poly;
+            return s;
+        };
+        // D3 at 0, F3 at 100, D3 released after two steps
+        const std::vector<Ev> input { { 0, true, 62, 100 }, { 100, true, 65, 100 }, { 4800 * 2 + 10, false, 62, 0 } };
+
+        mp::PulseEngine e; e.prepare (SR);
+        auto poly = run (e, relChord (true), 40, keys (input));
+        check (velAt (poly, 62, 200) == 100 && velAt (poly, 66, 200) == 80 && velAt (poly, 65, 200) == 100 && velAt (poly, 69, 200) == 80,
+               "Poly input: two held keys -> both shifted chords, the second joins immediately");
+        check (velAt (poly, 62, 4800 * 3 + 100) == 0 && velAt (poly, 65, 4800 * 3 + 100) == 100,
+               "Poly input: releasing one key drops only its chord");
+
+        mp::PulseEngine e2; e2.prepare (SR);
+        auto mono = run (e2, relChord (false), 40, keys (input));
+        check (velAt (mono, 65, 200) == 0 && velAt (mono, 65, 4800 + 100) == 100 && velAt (mono, 62, 4800 + 100) == 0,
+               "Poly input off: only the last key counts (previous behaviour)");
+
+        // Multi Hold: one pattern voice per held key
+        pt::Pattern pat; pat.length = 4; pat.mode = pt::PlayMode::Hold;
+        pt::Layer l; l.keyVel[48] = 90; l.fill (0, 3, l.newId()); pat.layers = { l };
+        auto c = pt::Compiled::from (pat);
+        auto playPat = [&] (bool polyIn) {
+            pt::PatternPlayer pl; pl.prepare (SR);
+            mp::Settings s; s.multi = true; s.pitchMode = mp::PitchMode::Relative; s.polyInput = polyIn;
+            std::vector<Ev> out;
+            for (int b = 0; b < 30; ++b)
+            {
+                juce::MidiBuffer in, o;
+                keys (input) ((long long) b * BS, in);
+                pl.process (in, o, BS, s, 4800.0, c.get());
+                for (const auto m : o)
+                {
+                    auto msg = m.getMessage();
+                    if (msg.isNoteOn() || msg.isNoteOff())
+                        out.push_back ({ (long long) b * BS + m.samplePosition, msg.isNoteOn(), msg.getNoteNumber(), msg.isNoteOn() ? msg.getVelocity() : 0 });
+                }
+            }
+            return out;
+        };
+        auto mp1 = playPat (true);
+        check (velAt (mp1, 62, 200) == 90 && velAt (mp1, 65, 200) == 90 && velAt (mp1, 62, 4800 * 2 + 100) == 0
+                   && velAt (mp1, 65, 4800 * 2 + 100) == 90,
+               "Poly input, Multi Hold: each key runs its own voice; releasing one stops only that voice");
+        auto mp2 = playPat (false);
+        check (velAt (mp2, 62, 200) == 0 && velAt (mp2, 65, 200) == 90, "Poly input off, Multi Hold: one voice follows the last key");
+    }
     // 10) Keyboard velocity editing (KeyModel)
     {
         int vel[128] = {};
