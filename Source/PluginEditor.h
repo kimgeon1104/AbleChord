@@ -6,8 +6,9 @@
 #include "ColourPicker.h"
 #include "PatternEditor.h"
 #include "LayoutEditor.h"
+#include "GifImport.h"
 
-class AbleChordEditor : public juce::AudioProcessorEditor, private juce::Timer
+class AbleChordEditor : public juce::AudioProcessorEditor, public juce::FileDragAndDropTarget, private juce::Timer
 {
 public:
     explicit AbleChordEditor (AbleChordProcessor&);
@@ -78,6 +79,15 @@ private:
     bool shownMulti = false;
     int editingLayer() const; // pattern layer the keys panel edits, or -1
     void setKeyVelRouted (int note, int vel);
+    int editingFrame() const; // animation layer: step whose frame the keys panel edits
+
+    // GIF import
+    bool isInterestedInFileDrag (const juce::StringArray& files) override;
+    void filesDropped (const juce::StringArray& files, int, int) override;
+public:
+    void importGif (const juce::File& f);
+private:
+    std::unique_ptr<juce::FileChooser> chooser;
 
     // Custom Launchpad layouts
     LayoutEditorPanel layoutEditor;

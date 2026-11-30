@@ -129,7 +129,10 @@ AbleChordEditor::AbleChordEditor (AbleChordProcessor& p) : AudioProcessorEditor 
     // --- keys: shared model for keyboard and Launchpad views
     keyModel.getVel = [this] (int n) {
         const int L = editingLayer();
-        return L >= 0 ? (int) proc.getPattern().layers[(size_t) L].keyVel[(size_t) n] : proc.getKeyVel (n);
+        if (L < 0) return proc.getKeyVel (n);
+        const auto& layer = proc.getPattern().layers[(size_t) L];
+        if (layer.anim) return (int) layer.frames[(size_t) editingFrame()][(size_t) n];
+        return (int) layer.keyVel[(size_t) n];
     };
     keyModel.setVel = [this] (int n, int v) { setKeyVelRouted (n, v); };
     keyModel.getDefaultVel = [this] { return (int) proc.apvts.getRawParameterValue ("defaultVel")->load(); };
@@ -237,6 +240,14 @@ AbleChordEditor::AbleChordEditor (AbleChordProcessor& p) : AudioProcessorEditor 
     addChildComponent (patternPanel);
     patternPanel.context().onSelect = [this] { keyModel.focused = -1; keysChanged(); };
     patternPanel.onPatternChanged = [this] { keysChanged(); };
+    patternPanel.onRangeChanged = [this] { keysChanged(); };
+    patternPanel.onImportGif = [this] {
+        chooser = std::make_unique<juce::FileChooser> ("Import an animated GIF", juce::File(), "*.gif");
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                              [this] (const juce::FileChooser& fc) {
+                                  if (fc.getResult().existsAsFile()) importGif (fc.getResult());
+                              });
+    };
     grid.getBrush = [this] { return colours.getIndex(); };
     grid.onEyedrop = [this] (int v) { colours.showIndex (v); };
     addAndMakeVisible (clearBtn);
@@ -337,7 +348,11 @@ void AbleChordEditor::updateKeyInfo()
     else
     {
         if (const int L = editingLayer(); L >= 0)
-            txt << "[" << proc.getPattern().layers[(size_t) L].name << "]  ";
+        {
+            txt << "[" << proc.getPattern().layers[(size_t) L].name;
+            if (proc.getPattern().layers[(size_t) L].anim) txt << " - frame " << (editingFrame() + 1);
+            txt << "]  ";
+        }
         txt << count << " key" << (count == 1 ? "" : "s");
         if (count > 0) txt << ":  " << names.joinIntoString (rel ? " " : ", ") << (count > 10 ? " ..." : "");
     }
@@ -547,11 +562,74 @@ int AbleChordEditor::editingLayer() const
     return n > 0 ? juce::jlimit (0, n - 1, patternPanel.selectedLayer()) : -1;
 }
 
+int AbleChordEditor::editingFrame() const
+{
+    auto& c = const_cast<PatternPanel&> (patternPanel).context();
+    return c.hasRange() ? juce::jlimit (0, pt::kMaxSteps - 1, c.lo()) : 0;
+}
+
+bool AbleChordEditor::isInterestedInFileDrag (const juce::StringArray& files)
+{
+    for (auto& f : files)
+        if (f.endsWithIgnoreCase (".gif")) return true;
+    return false;
+}
+
+void AbleChordEditor::filesDropped (const juce::StringArray& files, int, int)
+{
+    for (auto& f : files)
+        if (f.endsWithIgnoreCase (".gif")) { importGif (juce::File (f)); return; }
+}
+
+void AbleChordEditor::importGif (const juce::File& file)
+{
+    juce::MemoryBlock data;
+    if (! file.loadFileAsData (data)) return;
+    const auto frames = gif::Decoder::decode (data.getData(), data.getSize());
+
+    gifimport::Options opt;
+    const double bpm = proc.uiBpm.load();
+    opt.stepMs = sync.getToggleState() ? 60000.0 / juce::jmax (1.0, bpm) * mp::divisionQuarters (division.getSelectedItemIndex())
+                                       : 1000.0 / juce::jmax (0.01, (double) rate.slider.getValue());
+    const auto res = gifimport::convert (frames, grid.layout(), opt, "GIF " + file.getFileNameWithoutExtension());
+    if (res.error.isNotEmpty() || res.length == 0)
+    {
+        patternPanel.setInfoMessage ("GIF import failed: " + (res.error.isNotEmpty() ? res.error : juce::String ("empty animation")));
+        return;
+    }
+    if (proc.getPattern().layers.size() >= (size_t) pt::kMaxLayers)
+    {
+        patternPanel.setInfoMessage ("GIF import: the pattern already has 16 layers");
+        return;
+    }
+
+    // Multi on, Launchpad view, new animation layer on top.
+    if (auto* m = proc.apvts.getParameter ("multi")) m->setValueNotifyingHost (1.0f);
+    proc.editPattern ([&] (pt::Pattern& pat) {
+        pat.layers.insert (pat.layers.begin(), res.layer);
+        pat.length = juce::jlimit (1, pt::kMaxSteps, juce::jmax (res.length, pat.layers.size() == 1 ? 1 : pat.length));
+    });
+    setView (1);
+    auto& ctx = patternPanel.context();
+    ctx.selected = -1;
+    ctx.select (0);
+    ctx.setRange (0, 0);
+    patternPanel.setInfoMessage ("Imported " + juce::String (res.framesUsed) + " of " + juce::String (res.framesTotal)
+                                 + " frames -> " + juce::String (res.length) + " steps on " + grid.layout().name);
+}
+
 void AbleChordEditor::setKeyVelRouted (int note, int vel)
 {
     const int L = editingLayer();
     if (L >= 0)
-        proc.editPattern ([=] (pt::Pattern& pat) { pat.layers[(size_t) L].keyVel[(size_t) note] = (juce::uint8) juce::jlimit (0, 127, vel); });
+    {
+        const int f = editingFrame();
+        proc.editPattern ([=] (pt::Pattern& pat) {
+            auto& layer = pat.layers[(size_t) L];
+            auto& slot = layer.anim ? layer.frames[(size_t) f][(size_t) note] : layer.keyVel[(size_t) note];
+            slot = (juce::uint8) juce::jlimit (0, 127, vel);
+        });
+    }
     else
         proc.setKeyVel (note, vel);
 }

@@ -8,6 +8,9 @@
 //  Trigger Mono  : a press (re)starts the single voice, which plays to the end even if released.
 //  Trigger Poly  : every press starts its own voice; voices overlap (most recent wins ties).
 //  Loop          : at the end, a voice whose key is still held starts over.
+//
+// Animation layers (e.g. imported GIFs) have a full key->velocity frame per step instead of
+// one key map + blocks; a note is (re)triggered when its velocity differs from the previous step.
 #include "PulseEngine.h"
 #include <map>
 #include <memory>
@@ -26,6 +29,15 @@ struct Layer
     std::array<juce::uint8, 128> keyVel {};       // 0 = key not used
     std::array<juce::uint16, kMaxSteps> cells {}; // 0 = empty, else block id (a run of one id = one block)
     juce::uint16 nextId = 1;
+
+    // Animation layer: one key->velocity frame per step (allocated only for these layers).
+    bool anim = false;
+    std::vector<std::array<juce::uint8, 128>> frames;
+    void makeAnim()
+    {
+        anim = true;
+        frames.assign ((size_t) kMaxSteps, std::array<juce::uint8, 128> {});
+    }
 
     juce::uint16 newId()
     {
@@ -56,7 +68,10 @@ struct Layer
         if (a >= 0) fill (a, b, 0);
     }
 
-    bool operator== (const Layer& o) const { return name == o.name && keyVel == o.keyVel && cells == o.cells; }
+    bool operator== (const Layer& o) const
+    {
+        return name == o.name && keyVel == o.keyVel && cells == o.cells && anim == o.anim && frames == o.frames;
+    }
 };
 
 struct Pattern
@@ -94,6 +109,19 @@ struct Pattern
             }
             x->setAttribute ("keys", keys.joinIntoString (","));
             x->setAttribute ("blocks", blocks.joinIntoString (","));
+            if (l.anim)
+            {
+                juce::StringArray steps;
+                for (int st = 0; st < (int) l.frames.size(); ++st)
+                {
+                    juce::StringArray pairs;
+                    for (int n = 0; n < 128; ++n)
+                        if (const int v = l.frames[(size_t) st][(size_t) n]; v > 0) pairs.add (juce::String (n) + "." + juce::String (v));
+                    if (! pairs.isEmpty()) steps.add (juce::String (st) + ":" + pairs.joinIntoString (" "));
+                }
+                x->setAttribute ("anim", true);
+                x->setAttribute ("frames", steps.joinIntoString (";"));
+            }
         }
         return e;
     }
@@ -122,6 +150,21 @@ struct Pattern
                 const int len = part.fromFirstOccurrenceOf (":", false, false).getIntValue();
                 if (len > 0) l.fill (a, a + len - 1, l.newId());
             }
+            if (x->getBoolAttribute ("anim"))
+            {
+                l.makeAnim();
+                for (auto& st : juce::StringArray::fromTokens (x->getStringAttribute ("frames"), ";", ""))
+                {
+                    const int step = st.upToFirstOccurrenceOf (":", false, false).getIntValue();
+                    if (step < 0 || step >= kMaxSteps) continue;
+                    for (auto& pr : juce::StringArray::fromTokens (st.fromFirstOccurrenceOf (":", false, false), " ", ""))
+                    {
+                        const int n = pr.upToFirstOccurrenceOf (".", false, false).getIntValue();
+                        const int v = pr.fromFirstOccurrenceOf (".", false, false).getIntValue();
+                        if (n >= 0 && n < 128) l.frames[(size_t) step][(size_t) n] = (juce::uint8) juce::jlimit (0, 127, v);
+                    }
+                }
+            }
             layers.push_back (l);
         }
     }
@@ -141,9 +184,28 @@ struct Pattern
 
 // --- range editing (message thread). Ranges are inclusive steps [a, b]. -------------------
 
-inline void clearRange (Layer& l, int a, int b) { l.fill (a, b, 0); }
+inline void clearRange (Layer& l, int a, int b)
+{
+    if (a > b) std::swap (a, b);
+    if (l.anim)
+        for (int i = juce::jmax (0, a); i <= juce::jmin (kMaxSteps - 1, b); ++i) l.frames[(size_t) i].fill (0);
+    else
+        l.fill (a, b, 0);
+}
 
-inline void fillRange (Layer& l, int a, int b) { l.fill (a, b, l.newId()); }
+// Blocks: one block over the range. Animation: hold the range's first frame.
+inline void fillRange (Layer& l, int a, int b)
+{
+    if (a > b) std::swap (a, b);
+    if (l.anim)
+    {
+        if (a < 0 || a >= kMaxSteps) return;
+        const auto f = l.frames[(size_t) a];
+        for (int i = a + 1; i <= juce::jmin (kMaxSteps - 1, b); ++i) l.frames[(size_t) i] = f;
+    }
+    else
+        l.fill (a, b, l.newId());
+}
 
 // Insert n empty steps at `at`, pushing later steps right (steps pushed past the end are lost).
 inline void insertSteps (Layer& l, int at, int n)
@@ -152,6 +214,11 @@ inline void insertSteps (Layer& l, int at, int n)
     n = juce::jlimit (0, kMaxSteps - at, n);
     for (int i = kMaxSteps - 1; i >= at + n; --i) l.cells[(size_t) i] = l.cells[(size_t) (i - n)];
     for (int i = at; i < at + n; ++i) l.cells[(size_t) i] = 0;
+    if (l.anim)
+    {
+        for (int i = kMaxSteps - 1; i >= at + n; --i) l.frames[(size_t) i] = l.frames[(size_t) (i - n)];
+        for (int i = at; i < at + n; ++i) l.frames[(size_t) i].fill (0);
+    }
 }
 
 // Remove steps [a, b], pulling later steps left.
@@ -162,13 +229,27 @@ inline void deleteSteps (Layer& l, int a, int b)
     b = juce::jlimit (0, kMaxSteps - 1, b);
     const int n = b - a + 1;
     for (int i = a; i < kMaxSteps; ++i) l.cells[(size_t) i] = i + n < kMaxSteps ? l.cells[(size_t) (i + n)] : 0;
+    if (l.anim)
+        for (int i = a; i < kMaxSteps; ++i)
+        {
+            if (i + n < kMaxSteps) l.frames[(size_t) i] = l.frames[(size_t) (i + n)];
+            else l.frames[(size_t) i].fill (0);
+        }
 }
 
-// Copied cells of one layer; block ids are only meaningful within the clip.
+// Copied steps of one or more layers; block ids are only meaningful within the clip.
+struct ClipRow
+{
+    bool anim = false;
+    std::vector<juce::uint16> cells;
+    std::vector<std::array<juce::uint8, 128>> frames;
+    int length() const { return anim ? (int) frames.size() : (int) cells.size(); }
+};
+
 struct Clip
 {
-    std::vector<std::vector<juce::uint16>> rows; // one per copied layer
-    int length() const { return rows.empty() ? 0 : (int) rows[0].size(); }
+    std::vector<ClipRow> rows; // one per copied layer
+    int length() const { return rows.empty() ? 0 : rows[0].length(); }
 };
 
 inline std::vector<juce::uint16> copyCells (const Layer& l, int a, int b)
@@ -195,6 +276,27 @@ inline void pasteCells (Layer& l, int at, const std::vector<juce::uint16>& cells
     }
 }
 
+inline ClipRow copyRow (const Layer& l, int a, int b)
+{
+    if (a > b) std::swap (a, b);
+    ClipRow r;
+    r.anim = l.anim;
+    if (l.anim)
+        for (int i = juce::jmax (0, a); i <= juce::jmin (kMaxSteps - 1, b); ++i) r.frames.push_back (l.frames[(size_t) i]);
+    else
+        r.cells = copyCells (l, a, b);
+    return r;
+}
+
+// Rows only paste into layers of the same kind (blocks / animation).
+inline void pasteRow (Layer& l, int at, const ClipRow& r)
+{
+    if (r.anim != l.anim) return;
+    if (! l.anim) { pasteCells (l, at, r.cells); return; }
+    for (int i = 0; i < (int) r.frames.size(); ++i)
+        if (at + i >= 0 && at + i < kMaxSteps) l.frames[(size_t) (at + i)] = r.frames[(size_t) i];
+}
+
 // Read-only form for the audio thread.
 struct Compiled
 {
@@ -204,6 +306,8 @@ struct Compiled
         std::array<juce::uint8, 128> vels {};
         int numKeys = 0;
         std::array<juce::uint8, kMaxSteps> on {}, start {};
+        bool anim = false;
+        std::vector<juce::uint8> frames; // anim: length * 128 velocities
     };
 
     int length = 16;
@@ -230,6 +334,23 @@ struct Compiled
                     dst.vels[(size_t) dst.numKeys] = src.keyVel[(size_t) n];
                     ++dst.numKeys;
                 }
+            if (src.anim && (int) src.frames.size() >= c->length)
+            {
+                dst.anim = true;
+                dst.frames.assign ((size_t) c->length * 128, 0);
+                for (int s = 0; s < c->length; ++s)
+                {
+                    bool any = false;
+                    for (int n = 0; n < 128; ++n)
+                    {
+                        const auto v = src.frames[(size_t) s][(size_t) n];
+                        dst.frames[(size_t) (s * 128 + n)] = v;
+                        any |= v > 0;
+                    }
+                    dst.on[(size_t) s] = any;
+                }
+                continue;
+            }
             for (int s = 0; s < c->length; ++s)
             {
                 const auto id = src.cells[(size_t) s];
@@ -447,6 +568,26 @@ private:
                     const auto& L = c->layers[(size_t) li];
                     if (! L.on[(size_t) v.step]) continue;
                     const int r = c->numLayers - li; // top layer = highest rank
+                    if (L.anim)
+                    {
+                        const auto* cur = L.frames.data() + v.step * 128;
+                        const auto* prev = v.step > 0 ? cur - 128 : nullptr;
+                        for (int key = 0; key < 128; ++key)
+                        {
+                            const int kv = cur[key];
+                            if (kv == 0) continue;
+                            const int note = s.pitchMode == mp::PitchMode::Relative ? v.note + (key - mp::kRootNote) : key;
+                            if (note < 0 || note > 127) continue;
+                            if (r > rank[(size_t) note] || (r == rank[(size_t) note] && v.order > ord[(size_t) note]))
+                            {
+                                rank[(size_t) note] = r;
+                                ord[(size_t) note] = v.order;
+                                vel[(size_t) note] = juce::jlimit (1, 127, (int) std::lround (kv * scale));
+                                fresh[(size_t) note] = v.fresh && (prev == nullptr || prev[key] != kv);
+                            }
+                        }
+                        continue;
+                    }
                     const bool fr = v.fresh && L.start[(size_t) v.step];
                     for (int k = 0; k < L.numKeys; ++k)
                     {

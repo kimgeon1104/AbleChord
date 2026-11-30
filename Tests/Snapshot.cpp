@@ -59,6 +59,25 @@ int main (int argc, char** argv)
         return ok ? 0 : 1;
     }
 
+    // gifdump <in.gif> <outDir>: write every decoded frame as PNG (decoder check against PIL)
+    if (args.size() >= 3 && args[0] == "gifdump")
+    {
+        juce::MemoryBlock data;
+        juce::File (args[1]).loadFileAsData (data);
+        const auto frames = gif::Decoder::decode (data.getData(), data.getSize());
+        juce::File dir (args[2]);
+        dir.createDirectory();
+        for (size_t i = 0; i < frames.size(); ++i)
+        {
+            auto f = dir.getChildFile ("f" + juce::String ((int) i).paddedLeft ('0', 3) + ".png");
+            f.deleteFile();
+            juce::FileOutputStream os (f);
+            juce::PNGImageFormat().writeImageToStream (frames[i].image, os);
+        }
+        std::printf ("decoded %d frames\n", (int) frames.size());
+        return frames.empty() ? 1 : 0;
+    }
+
     if (args.contains ("multirt"))
     {
         // Real processor in Multi mode: pattern notes come out, no allocation after warm-up.
@@ -211,6 +230,13 @@ int main (int argc, char** argv)
     std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
     if (args.contains ("multi"))
         juce::MessageManager::getInstance()->runDispatchLoopUntil (200); // let the editor grow for Multi
+    for (auto& a : args)
+        if (a.startsWith ("gif="))
+            if (auto* ace = dynamic_cast<AbleChordEditor*> (ed.get()))
+            {
+                ace->importGif (juce::File (a.fromFirstOccurrenceOf ("=", false, false)));
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (300);
+            }
     if (args.contains ("edit")) // open the custom layout editor (copies the current built-in layout)
         if (auto* b = dynamic_cast<juce::Button*> (ed->findChildWithID ("editLayout")))
         {

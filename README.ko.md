@@ -129,6 +129,11 @@ KEYS 툴바의 **Multi**를 켜면 일반 트리거 모드 대신 패턴을 재�
   단축키: Ctrl+A, Ctrl+C, Ctrl+V, Ctrl+D, Delete, Insert, Esc.
 - Relative pitch, 입력 velocity 가중치, 채널, LED hold는 패턴 노트에도 적용된다. Trigger 모드, Gate, Retrigger는 적용되지 않는다.
 - 매크로 프리셋에 Multi 켜짐 여부와 패턴 전체가 저장되며, Multi 출력도 다른 출력처럼 전역 트랙으로 보낼 수 있다.
+- **애니메이션 레이어 / GIF 불러오기**: *+ Frames*는 스텝마다 한 프레임을 갖는 레이어를 추가한다. 그 행에서 스텝을 클릭하고
+  Keys 패널(Launchpad 보기 + 브러시)로 그 프레임을 칠한다. *Import GIF*(또는 창에 `.gif` 끌어다 놓기)는 애니메이션 GIF를 변환한다.
+  프레임마다 현재 Launchpad 레이아웃에 맞춰 줄이고(버튼마다 영역 평균, 둥근 버튼 포함), 각 색을 장비가 낼 수 있는 가장 가까운 색으로 바꾸며
+  (거의 검정이나 투명 = 꺼짐), 프레임 지연 시간을 현재 스텝 길이에 맞춰 스텝 수로 바꾼다(256스텝을 넘으면 줄인다).
+  GIF는 맨 위 레이어가 되고, Multi가 켜지고 Launchpad 보기가 열린다. 프레임 사이에 색이 바뀐 패드만 다시 보낸다.
 
 ### Clock
 | 항목 | 설명 |
@@ -202,8 +207,9 @@ JUCE는 `../LoopbackMixer/JUCE`가 있으면 그것을 쓰고, 없으면 configu
 
 > 이전 이름은 MidiPulse다. 플러그인 ID는 그대로 유지했으므로 MidiPulse로 저장한 Live 세트도 그대로 열린다.
 
-- `build/AbleChordTest_artefacts/Release/AbleChordTest.exe`: 타이밍 엔진 오프라인 테스트(70개)
+- `build/AbleChordTest_artefacts/Release/AbleChordTest.exe`: 타이밍 엔진 오프라인 테스트(76개)
 - `build/AbleChordShot_artefacts/Release/AbleChordShot.exe out.png [rel] [lp] [drum]`: UI 스냅샷 렌더.
   `AbleChordShot.exe x bus`: 인스턴스 3개로 전역 트랙 통합 점검.
   `AbleChordShot.exe x drag`: 레이어 목록의 홀드 후 드래그 점검.
-  `AbleChordShot.exe x multirt`: 실제 프로세서로 Multi 모드를 돌려 오디오 스레드 할당 점검
+  `AbleChordShot.exe x multirt`: 실제 프로세서로 Multi 모드를 돌려 오디오 스레드 할당 점검.
+  `AbleChordShot.exe x gifdump in.gif outDir`: 디코딩한 GIF 프레임을 PNG로 저장

@@ -6,7 +6,10 @@
 //  Range:    drag on the ruler (or All) selects steps; tools act on the selected layer or on all
 //            layers: Fill, Clear, Insert steps, Delete steps, Copy, Paste, Duplicate.
 //            Keys: Ctrl+A all, Ctrl+C / Ctrl+V / Ctrl+D, Delete = clear, Insert = insert steps.
+//  Animation layers (GIF import, + Frames): each step is a frame; click a step to edit that
+//            frame in the Keys panel, right-click clears it.
 #include "PluginProcessor.h"
+#include "LaunchpadPalette.h"
 
 namespace pe
 {
@@ -71,6 +74,28 @@ public:
             }
             const auto& L = p.layers[(size_t) r];
             const auto col = layerColour (r);
+            if (L.anim)
+            {
+                // each step: the average colour of its lit pads (dark = empty frame)
+                for (int s = 0; s < (int) L.frames.size(); ++s)
+                {
+                    float rr = 0, gg = 0, bb = 0;
+                    int n = 0;
+                    for (auto v : L.frames[(size_t) s])
+                        if (v > 0)
+                        {
+                            const auto c = ac::paletteColour (v);
+                            rr += c.getFloatRed(); gg += c.getFloatGreen(); bb += c.getFloatBlue(); ++n;
+                        }
+                    if (n == 0) continue;
+                    auto c = juce::Colour::fromFloatRGBA (rr / n, gg / n, bb / n, s >= p.length ? 0.25f : 1.0f);
+                    g.setColour (c);
+                    g.fillRect ((float) (s * kCellW) + 1.0f, (float) y + 4.0f, (float) kCellW - 2.0f, (float) kRowH - 8.0f);
+                }
+                g.setColour (juce::Colours::black.withAlpha (0.4f));
+                g.drawHorizontalLine (y + kRowH - 1, 0.0f, (float) getWidth());
+                continue;
+            }
             for (int s = 0; s < pt::kMaxSteps;)
             {
                 if (L.cells[(size_t) s] == 0) { ++s; continue; }
@@ -128,12 +153,26 @@ public:
         row = r;
         if (e.mods.isPopupMenu())
         {
-            ctx.proc.editPattern ([&] (pt::Pattern& p) { p.layers[(size_t) r].removeBlock (s); });
+            ctx.proc.editPattern ([&] (pt::Pattern& p) {
+                auto& l = p.layers[(size_t) r];
+                if (l.anim) pt::clearRange (l, s, s);
+                else l.removeBlock (s);
+            });
             action = Action::None;
             repaint();
             return;
         }
         const auto& L = ctx.proc.getPattern().layers[(size_t) r];
+        if (L.anim)
+        {
+            // animation rows: pick the frame to edit (drag = range)
+            action = Action::Range;
+            anchor = s;
+            ctx.setRange (s, s);
+            lastStep = s;
+            repaint();
+            return;
+        }
         snapshot = L.cells;
         const auto [a, b] = L.blockAt (s);
         if (a >= 0)
@@ -163,6 +202,12 @@ public:
         const int s = juce::jlimit (0, juce::jmax (0, len - 1), e.x / kCellW);
         if (s == lastStep) return;
         lastStep = s;
+        if (action == Action::Range)
+        {
+            ctx.setRange (anchor, s);
+            repaint();
+            return;
+        }
         ctx.proc.editPattern ([&] (pt::Pattern& p) {
             auto& l = p.layers[(size_t) row];
             l.cells = snapshot; // re-apply the gesture on the state before it started
@@ -178,7 +223,8 @@ public:
                     l.fill (start, start + n - 1, id);
                     break;
                 }
-                case Action::None: break;
+                case Action::None:
+                case Action::Range: break;
             }
         });
         repaint();
@@ -199,7 +245,7 @@ public:
     }
 
 private:
-    enum class Action { None, Create, Move, Resize };
+    enum class Action { None, Create, Move, Resize, Range };
     Ctx& ctx;
     Action action = Action::None;
     std::array<juce::uint16, pt::kMaxSteps> snapshot {};
@@ -373,12 +419,13 @@ private:
         g.fillRoundedRectangle (8.0f, (float) y + 7.0f, 10.0f, 10.0f, 2.0f);
         g.setColour (juce::Colour (0xffd8dce2));
         g.setFont (juce::FontOptions (12.0f, i == ctx.selected ? juce::Font::bold : juce::Font::plain));
-        g.drawText (p.layers[(size_t) i].name, 24, y, kHeaderW - 64, kRowH, juce::Justification::centredLeft);
+        g.drawText (p.layers[(size_t) i].name, 24, y, kHeaderW - 76, kRowH, juce::Justification::centredLeft);
         int keys = 0;
         for (auto v : p.layers[(size_t) i].keyVel) keys += v > 0;
         g.setColour (juce::Colour (0xff7d848f));
         g.setFont (juce::FontOptions (10.0f));
-        g.drawText ("L" + juce::String (n - i) + " " + juce::String (keys) + "k", kHeaderW - 42, y, 38, kRowH, juce::Justification::centredRight);
+        g.drawText ("L" + juce::String (n - i) + (p.layers[(size_t) i].anim ? juce::String (" anim") : " " + juce::String (keys) + "k"),
+                    kHeaderW - 52, y, 48, kRowH, juce::Justification::centredRight);
     }
 
     Ctx& ctx;
@@ -437,6 +484,22 @@ public:
             ctx.selected = -1;
             ctx.select (at);
         };
+        animBtn.setTooltip ("Add an animation layer: every step is a frame you paint in the Keys panel");
+        animBtn.onClick = [this] {
+            if (ctx.numLayers() >= pt::kMaxLayers) return;
+            const int at = juce::jlimit (0, ctx.numLayers(), ctx.selected);
+            ctx.proc.editPattern ([&] (pt::Pattern& pat) {
+                pt::Layer l;
+                l.name = "Frames " + juce::String (pat.layers.size() + 1);
+                l.makeAnim();
+                pat.layers.insert (pat.layers.begin() + at, l);
+            });
+            ctx.selected = -1;
+            ctx.select (at);
+            ctx.setRange (0, 0);
+        };
+        gifBtn.setTooltip ("Convert an animated GIF into an animation layer (or drop a .gif on the window)");
+        gifBtn.onClick = [this] { if (onImportGif) onImportGif(); };
         delBtn.onClick = [this] {
             if (ctx.numLayers() <= 1) return; // keep at least one layer
             const int at = ctx.selected;
@@ -449,10 +512,9 @@ public:
         info.setJustificationType (juce::Justification::centredRight);
         hint.setColour (juce::Label::textColourId, dim);
         hint.setFont (juce::FontOptions (11.0f));
-        hint.setText ("Drag empty cells = new block  |  drag block = move, its right edge = resize  |  right-click = delete  |  "
-                      "layer names: double-click to rename, hold + drag to reorder (top = highest layer)",
-                      juce::dontSendNotification);
-        for (auto* c : std::initializer_list<juce::Component*> { &modeBox, &loop, &lengthLbl, &length, &addBtn, &delBtn, &info, &hint, &ruler })
+        hint.setText (defaultHint, juce::dontSendNotification);
+        for (auto* c : std::initializer_list<juce::Component*> { &modeBox, &loop, &lengthLbl, &length, &addBtn, &animBtn, &gifBtn,
+                                                                 &delBtn, &info, &hint, &ruler })
             addAndMakeVisible (*c);
 
         headView.setViewedComponent (&headers, false);
@@ -488,9 +550,13 @@ public:
         lengthLbl.setBounds (top.removeFromLeft (44));
         length.setBounds (top.removeFromLeft (110).reduced (0, 1));
         top.removeFromLeft (10);
-        addBtn.setBounds (top.removeFromLeft (70).reduced (0, 1));
-        top.removeFromLeft (4);
-        delBtn.setBounds (top.removeFromLeft (90).reduced (0, 1));
+        addBtn.setBounds (top.removeFromLeft (64).reduced (0, 1));
+        top.removeFromLeft (3);
+        animBtn.setBounds (top.removeFromLeft (70).reduced (0, 1));
+        top.removeFromLeft (3);
+        gifBtn.setBounds (top.removeFromLeft (80).reduced (0, 1));
+        top.removeFromLeft (3);
+        delBtn.setBounds (top.removeFromLeft (84).reduced (0, 1));
         info.setBounds (top);
 
         hint.setBounds (r.removeFromBottom (16));
@@ -518,6 +584,15 @@ public:
     void paint (juce::Graphics& g) override { juce::ignoreUnused (g); }
 
     std::function<void()> onPatternChanged; // e.g. keys panel follows layer edits
+    std::function<void()> onImportGif;
+    std::function<void()> onRangeChanged;   // animation layers edit the frame at the range start
+    // A message in the wide bottom line for a few seconds (e.g. GIF import results).
+    void setInfoMessage (const juce::String& m)
+    {
+        hint.setText (m, juce::dontSendNotification);
+        hint.setColour (juce::Label::textColourId, juce::Colour (0xff3da5ff));
+        messageHold = 120;
+    }
 
 private:
     void updateSizes()
@@ -547,6 +622,11 @@ private:
 
     void timerCallback() override
     {
+        if (messageHold > 0 && --messageHold == 0)
+        {
+            hint.setText (defaultHint, juce::dontSendNotification);
+            hint.setColour (juce::Label::textColourId, dim);
+        }
         if (ctx.proc.patternVersion.load() != seenVersion) sync();
         timeline.setPlayStep (ctx.proc.uiPatternStep.load());
     }
@@ -562,8 +642,11 @@ private:
     juce::ComboBox modeBox;
     juce::ToggleButton loop;
     juce::Slider length;
-    juce::TextButton addBtn { "+ Layer" }, delBtn { "Delete layer" };
+    juce::TextButton addBtn { "+ Layer" }, animBtn { "+ Frames" }, gifBtn { "Import GIF" }, delBtn { "Delete layer" };
     int seenVersion = -1;
+    int messageHold = 0; // timer ticks an import message stays visible
+    const juce::String defaultHint { "Drag empty cells = new block | drag block = move, right edge = resize | right-click = delete | "
+                                     "names: double-click rename, hold+drag reorder | animation rows: click a step to paint that frame" };
 
     // --- range tools
     juce::Label rangeLbl;
@@ -638,6 +721,7 @@ private:
         pasteBtn.setEnabled (clipboard().length() > 0);
         timeline.repaint();
         ruler.repaint();
+        if (onRangeChanged) onRangeChanged();
     }
 
     void selectAll() { ctx.setRange (0, ctx.proc.getPattern().length - 1); }
@@ -673,7 +757,7 @@ private:
         clip.rows.clear();
         clipboardAll() = allLayers();
         forScope (const_cast<pt::Pattern&> (ctx.proc.getPattern()),
-                  [&] (pt::Layer& l) { clip.rows.push_back (pt::copyCells (l, ctx.lo(), ctx.hi())); });
+                  [&] (pt::Layer& l) { clip.rows.push_back (pt::copyRow (l, ctx.lo(), ctx.hi())); });
         refreshRange();
     }
 
@@ -685,9 +769,9 @@ private:
         ctx.proc.editPattern ([&] (pt::Pattern& p) {
             if (clipboardAll() && allLayers())
                 for (int i = 0; i < (int) clip.rows.size() && i < (int) p.layers.size(); ++i)
-                    pt::pasteCells (p.layers[(size_t) i], at, clip.rows[(size_t) i]);
+                    pt::pasteRow (p.layers[(size_t) i], at, clip.rows[(size_t) i]);
             else if (ctx.selected >= 0 && ctx.selected < (int) p.layers.size())
-                pt::pasteCells (p.layers[(size_t) ctx.selected], at, clip.rows[0]);
+                pt::pasteRow (p.layers[(size_t) ctx.selected], at, clip.rows[0]);
             p.length = juce::jmax (p.length, juce::jmin (pt::kMaxSteps, at + len));
         });
         ctx.setRange (at, juce::jmin (pt::kMaxSteps - 1, at + len - 1));

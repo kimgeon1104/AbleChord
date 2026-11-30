@@ -6,6 +6,7 @@
 #include "TrackBus.h"
 #include "MacroPresets.h"
 #include "Pattern.h"
+#include "GifImport.h"
 #include "LaunchpadPalette.h"
 #include <cstdio>
 
@@ -280,6 +281,68 @@ int main()
         // XML round trip
         pt::Pattern q; q.fromXml (makePattern (pt::PlayMode::TriggerPoly, true).toXml().get());
         check (q == makePattern (pt::PlayMode::TriggerPoly, true), "Multi: pattern XML round trip");
+    }
+    // 9d) GIF import: decoder + conversion to an animation layer
+    {
+        // 8x8, 4 frames (PIL-generated): red top-left 4x4 / all green / blue bottom row / frame 0 + white top-right
+        static const unsigned char gifData[] = {
+        0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x08, 0x00, 0x08, 0x00, 0x81, 0x00, 0x00, 0xff, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x21, 0xff, 0x0b, 0x4e, 0x45, 0x54, 0x53, 0x43, 0x41, 0x50, 0x45, 0x32, 0x2e, 0x30, 0x03,
+        0x01, 0x00, 0x00, 0x00, 0x21, 0xf9, 0x04, 0x04, 0x0a, 0x00, 0x00, 0x00, 0x2c, 0x00, 0x00, 0x00, 0x00, 0x08, 0x00, 0x08,
+        0x00, 0x00, 0x08, 0x18, 0x00, 0x01, 0x08, 0x04, 0x10, 0xa0, 0x60, 0x80, 0x81, 0x04, 0x0d, 0x22, 0x34, 0x78, 0x70, 0x20,
+        0xc3, 0x87, 0x10, 0x23, 0x4a, 0x84, 0x18, 0x10, 0x00, 0x21, 0xf9, 0x04, 0x04, 0x14, 0x00, 0x00, 0x00, 0x2c, 0x00, 0x00,
+        0x00, 0x00, 0x08, 0x00, 0x08, 0x00, 0x81, 0x00, 0xff, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x08,
+        0x0f, 0x00, 0x01, 0x08, 0x1c, 0x48, 0xb0, 0xa0, 0xc1, 0x83, 0x08, 0x13, 0x2a, 0x4c, 0x18, 0x10, 0x00, 0x21, 0xf9, 0x04,
+        0x04, 0x05, 0x00, 0x00, 0x00, 0x2c, 0x00, 0x00, 0x00, 0x00, 0x08, 0x00, 0x08, 0x00, 0x81, 0x00, 0x00, 0xff, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x08, 0x14, 0x00, 0x03, 0x08, 0x1c, 0x48, 0xb0, 0xa0, 0xc1, 0x83, 0x08, 0x13,
+        0x2a, 0x0c, 0x00, 0xa0, 0xa1, 0xc3, 0x86, 0x01, 0x01, 0x00, 0x21, 0xf9, 0x04, 0x04, 0x0a, 0x00, 0x00, 0x00, 0x2c, 0x00,
+        0x00, 0x00, 0x00, 0x08, 0x00, 0x08, 0x00, 0x81, 0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x08, 0x19, 0x00, 0x03, 0x08, 0x0c, 0x20, 0xa0, 0x20, 0x80, 0x81, 0x04, 0x0b, 0x0a, 0x40, 0xa8, 0x70, 0xe1, 0xc0, 0x86,
+        0x10, 0x23, 0x4a, 0x9c, 0x18, 0x31, 0x20, 0x00, 0x3b,
+        };
+        const auto frames = gif::Decoder::decode (gifData, sizeof (gifData));
+        check (frames.size() == 4 && frames[0].delayMs == 100 && frames[1].delayMs == 200 && frames[2].delayMs == 50,
+               "GIF: 4 frames with their delays");
+        auto px = [&] (int f, int x, int y) { return frames[(size_t) f].image.getPixelAt (x, y); };
+        check (frames.size() == 4 && px (0, 0, 0) == juce::Colour (0xffff0000) && px (0, 5, 5) == juce::Colour (0xff000000)
+                   && px (1, 3, 3) == juce::Colour (0xff00ff00) && px (2, 2, 7) == juce::Colour (0xff0000ff)
+                   && px (2, 2, 2) == juce::Colour (0xff000000) && px (3, 7, 0) == juce::Colour (0xffffffff)
+                   && px (3, 1, 1) == juce::Colour (0xffff0000),
+               "GIF: frames composited correctly (incl. partial later frames)");
+
+        const auto& lay = ac::launchpadLayout (4); // X / Mini MK3 Custom Mode 3: 8x8 drum numbering
+        gifimport::Options opt; opt.stepMs = 50.0;
+        auto res = gifimport::convert (frames, lay, opt, "GIF test");
+        const int tl = lay.at (0, 0).note, br = lay.at (7, 7).note, tr = lay.at (7, 0).note;
+        check (res.length == 9 && res.layer.anim, "GIF: frame delays -> 2+4+1+2 = 9 steps at 50 ms");
+        check (res.layer.frames[0][(size_t) tl] == 5 && res.layer.frames[0][(size_t) br] == 0 && res.layer.frames[1][(size_t) tl] == 5
+                   && res.layer.frames[2][(size_t) br] == 21 && res.layer.frames[6][(size_t) br] == 45
+                   && res.layer.frames[6][(size_t) tl] == 0 && res.layer.frames[7][(size_t) tr] == 3,
+               "GIF: pixels -> nearest palette colours on the layout's pads (red 5, green 21, blue 45, white 3, black off)");
+
+        // the animation layer plays: frame changes retrigger, unchanged pads are held
+        pt::Pattern pat; pat.length = res.length; pat.layers = { res.layer };
+        auto c = pt::Compiled::from (pat);
+        pt::PatternPlayer pl; pl.prepare (SR);
+        mp::Settings s; s.multi = true;
+        std::vector<Ev> out;
+        for (int b = 0; b < 30; ++b)
+        {
+            juce::MidiBuffer in, o;
+            if (b == 0) in.addEvent (juce::MidiMessage::noteOn (1, 50, (juce::uint8) 100), 0);
+            pl.process (in, o, BS, s, 1000.0, c.get());
+            for (const auto m : o)
+            {
+                auto msg = m.getMessage();
+                if (msg.isNoteOn() || msg.isNoteOff())
+                    out.push_back ({ (long long) b * BS + m.samplePosition, msg.isNoteOn(), msg.getNoteNumber(), msg.isNoteOn() ? msg.getVelocity() : 0 });
+            }
+        }
+        int tlOns = 0; for (auto& e : out) tlOns += e.on && e.note == tl;
+        check (tlOns == 3, "GIF playback: top-left pad turns on 3 times (red, green, red) - held while unchanged");
+
+        auto back = pt::Pattern {}; back.fromXml (pat.toXml().get());
+        check (back == pat, "GIF: animation layer XML round trip");
     }
     // 10) Keyboard velocity editing (KeyModel)
     {

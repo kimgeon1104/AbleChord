@@ -129,6 +129,12 @@ Tick **Multi** in the KEYS toolbar to play a pattern instead of the plain trigge
   *Duplicate* (right after the range). Keys: Ctrl+A, Ctrl+C, Ctrl+V, Ctrl+D, Delete, Insert, Esc.
 - Relative pitch mode, input velocity weight, channel and LED hold apply to pattern notes too. The Trigger mode, Gate and Retrigger don't.
 - Macro presets store the Multi switch and the whole pattern, and Multi output goes to global tracks like any other output.
+- **Animation layers / GIF import**: *+ Frames* adds a layer whose every step is a frame; click a step in its row and paint that
+  frame in the Keys panel (Launchpad view + brush). *Import GIF* (or drop a `.gif` on the window) converts an animated GIF:
+  each frame is scaled onto the current Launchpad layout (area average per button, round buttons included), every colour is mapped
+  to the nearest colour the device can show (near-black / transparent = off), and frame delays become steps at the current step
+  length (longer GIFs are squeezed into 256 steps). The GIF becomes the top layer, Multi turns on and the Launchpad view opens.
+  A pad is re-sent only when its colour changes between frames.
 
 ### Clock
 | Control | What it does |
@@ -204,10 +210,11 @@ Requires Visual Studio 2022 Build Tools, CMake and Ninja.
 JUCE is taken from `../LoopbackMixer/JUCE` if it exists, otherwise JUCE 8.0.4 is downloaded at configure time.
 Pass `-DJUCE_DIR=<path>` to use another JUCE checkout.
 
-- `build/AbleChordTest_artefacts/Release/AbleChordTest.exe`: offline tests of the timing engine (70 tests)
+- `build/AbleChordTest_artefacts/Release/AbleChordTest.exe`: offline tests of the timing engine (76 tests)
 - `build/AbleChordShot_artefacts/Release/AbleChordShot.exe out.png [rel] [lp] [drum]`: renders the editor to a PNG;
   `AbleChordShot.exe x bus` runs three instances against one global track as an integration check;
   `AbleChordShot.exe x drag` checks hold-and-drag reordering in the layer list;
-  `AbleChordShot.exe x multirt` runs Multi mode in a real processor and checks for audio-thread allocations
+  `AbleChordShot.exe x multirt` runs Multi mode in a real processor and checks for audio-thread allocations;
+  `AbleChordShot.exe x gifdump in.gif outDir` writes every decoded GIF frame as PNG
 
 > The plugin used to be called MidiPulse. Its plugin ID is unchanged, so Live Sets saved with MidiPulse still open.
