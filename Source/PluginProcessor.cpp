@@ -15,6 +15,91 @@ AbleChordProcessor::AbleChordProcessor()
 {
     for (auto& k : keyVel) k = 0;
     keyVel[mp::kRootNote] = 100; // default: C2 selected (= input note itself in Relative mode)
+    ac::GlobalBus::get().setName (busId, getPluginName());
+    startTimerHz (15);
+}
+
+AbleChordProcessor::~AbleChordProcessor()
+{
+    stopTimer();
+    if (curRegTrack > 0) ac::GlobalBus::get().track (curRegTrack).setMember (busId, 0, false);
+    ac::GlobalBus::get().setName (busId, {});
+}
+
+void AbleChordProcessor::setPluginName (const juce::String& n)
+{
+    const auto name = n.trim().isEmpty() ? "AbleChord " + juce::String (busId) : n.trim();
+    apvts.state.setProperty ("name", name, nullptr);
+    ac::GlobalBus::get().setName (busId, name);
+}
+
+juce::uint32 AbleChordProcessor::currentMacroKey() const
+{
+    return ac::macroKey ((int) raw (apvts, "macro1"), (int) raw (apvts, "macro2"), (int) raw (apvts, "macro3"),
+                         (int) raw (apvts, "macro4"));
+}
+
+void AbleChordProcessor::storePreset()
+{
+    presets.set (currentMacroKey(), readSettings());
+    ++presetsVersion;
+}
+
+void AbleChordProcessor::deletePreset()
+{
+    presets.remove (currentMacroKey());
+    ++presetsVersion;
+}
+
+void AbleChordProcessor::recallPreset (juce::uint32 key)
+{
+    const int v[4] = { (int) ((key >> 21) & 127), (int) ((key >> 14) & 127), (int) ((key >> 7) & 127), (int) (key & 127) };
+    for (int i = 0; i < 4; ++i)
+        if (auto* p = apvts.getParameter ("macro" + juce::String (i + 1)))
+            p->setValueNotifyingHost (p->convertTo0to1 ((float) v[i]));
+}
+
+void AbleChordProcessor::applySettings (const mp::Settings& s)
+{
+    auto set = [this] (const char* id, float value) {
+        if (auto* p = apvts.getParameter (id))
+            p->setValueNotifyingHost (p->convertTo0to1 (value));
+    };
+    set ("mode", (float) (int) s.mode);
+    set ("fireOnRelease", s.fireOnRelease ? 1.0f : 0.0f);
+    set ("latch", s.latch ? 1.0f : 0.0f);
+    set ("pitchMode", (float) (int) s.pitchMode);
+    set ("velWeight", s.velWeight * 100.0f);
+    set ("sync", s.sync ? 1.0f : 0.0f);
+    set ("division", (float) s.division);
+    set ("rateHz", (float) s.rateHz);
+    set ("gate", s.gate * 100.0f);
+    set ("channel", (float) s.channel);
+    set ("thru", s.thru ? 1.0f : 0.0f);
+    set ("retrigger", s.retrigger ? 1.0f : 0.0f);
+    set ("runStopped", s.runWhenStopped ? 1.0f : 0.0f);
+    for (int n = 0; n < mp::kNumKeys; ++n)
+        keyVel[(size_t) n] = s.keyVel[(size_t) n];
+    ++keysVersion;
+}
+
+void AbleChordProcessor::timerCallback()
+{
+    const auto key = currentMacroKey();
+    const auto* p = presets.get (key);
+    if (key != lastTimerKey)
+    {
+        // macros moved: show the stored preset in the controls (audio already uses it)
+        lastTimerKey = key;
+        if (p != nullptr) applySettings (*p);
+    }
+    else if (p != nullptr && readSettings() != *p)
+    {
+        // controls edited while a preset is active: keep the preset in sync (auto-save)
+        presets.set (key, readSettings());
+        ++presetsVersion;
+    }
+    uiPresetActive = presets.get (key) != nullptr;
 }
 
 void AbleChordProcessor::setKeyVel (int note, int vel)
@@ -80,6 +165,16 @@ APVTS::ParameterLayout AbleChordProcessor::createLayout()
     l.add (std::make_unique<AudioParameterBool> (ParameterID { "retrigger", 1 }, "Retrigger", true));
     l.add (std::make_unique<AudioParameterBool> (ParameterID { "runStopped", 1 }, "Run When Stopped", true));
     l.add (std::make_unique<AudioParameterInt> (ParameterID { "defaultVel", 1 }, "Default Velocity", 1, 127, 100));
+
+    for (int i = 1; i <= 4; ++i)
+        l.add (std::make_unique<AudioParameterInt> (ParameterID { "macro" + String (i), 1 }, "Macro " + String (i), 0, 127, 0));
+
+    l.add (std::make_unique<AudioParameterInt> (
+        ParameterID { "regTrack", 1 }, "Register Track", 0, ac::kNumTracks, 0,
+        AudioParameterIntAttributes().withStringFromValueFunction ([] (int v, int) { return v == 0 ? String ("Off") : String (v); })));
+    l.add (std::make_unique<AudioParameterInt> (ParameterID { "layer", 1 }, "Layer", 1, ac::kMaxLayer, 1));
+    l.add (std::make_unique<AudioParameterChoice> (ParameterID { "outMode", 1 }, "Output", StringArray { "Local", "Global" }, 0));
+    l.add (std::make_unique<AudioParameterInt> (ParameterID { "outTrack", 1 }, "Output Track", 1, ac::kNumTracks, 1));
     return l;
 }
 
@@ -104,9 +199,42 @@ mp::Settings AbleChordProcessor::readSettings() const
     return s;
 }
 
-void AbleChordProcessor::prepareToPlay (double sampleRate, int)
+void AbleChordProcessor::prepareToPlay (double sr, int)
 {
-    engine.prepare (sampleRate);
+    sampleRate = sr;
+    engine.prepare (sr);
+}
+
+void AbleChordProcessor::updateMembership (bool active)
+{
+    const int reg = active ? (int) raw (apvts, "regTrack") : 0;
+    const int layer = (int) raw (apvts, "layer");
+    if (reg == curRegTrack && layer == curLayer) return;
+    auto& bus = ac::GlobalBus::get();
+    if (curRegTrack > 0 && curRegTrack != reg) bus.track (curRegTrack).setMember (busId, 0, false);
+    if (reg > 0) bus.track (reg).setMember (busId, layer, true);
+    curRegTrack = reg;
+    curLayer = layer;
+}
+
+void AbleChordProcessor::trackLocal (const juce::MidiBuffer& m)
+{
+    for (const auto e : m)
+    {
+        const auto msg = e.getMessage();
+        if (msg.isNoteOn()) localSounding[(size_t) msg.getNoteNumber()] = (juce::uint8) msg.getChannel();
+        else if (msg.isNoteOff()) localSounding[(size_t) msg.getNoteNumber()] = 0;
+    }
+}
+
+void AbleChordProcessor::flushLocal (juce::MidiBuffer& out, int pos)
+{
+    for (int n = 0; n < 128; ++n)
+        if (localSounding[(size_t) n] > 0)
+        {
+            out.addEvent (juce::MidiMessage::noteOff (localSounding[(size_t) n], n), pos);
+            localSounding[(size_t) n] = 0;
+        }
 }
 
 void AbleChordProcessor::processBlock (juce::AudioBuffer<float>& audio, juce::MidiBuffer& midi)
@@ -131,7 +259,38 @@ void AbleChordProcessor::processBlock (juce::AudioBuffer<float>& audio, juce::Mi
         }
     }
 
-    engine.process (midi, audio.getNumSamples(), readSettings(), t);
+    const int numSamples = audio.getNumSamples();
+    auto& bus = ac::GlobalBus::get();
+    const auto round = bus.roundFor (numSamples / sampleRate);
+
+    // Local engine: a stored macro preset overrides the controls as soon as the macros hit it.
+    const mp::Settings* preset = presets.lookup (currentMacroKey());
+    engine.process (midi, numSamples, preset != nullptr ? *preset : readSettings(), t);
+
+    // Contribute to the registered global track.
+    updateMembership (true);
+    if (curRegTrack > 0 && ! midi.isEmpty())
+        bus.track (curRegTrack).publish (round, busId, curLayer, midi);
+
+    // Output: local notes, or the layered merge of a global track (one block late).
+    const bool global = raw (apvts, "outMode") > 0.5f;
+    const int outTrack = (int) raw (apvts, "outTrack");
+    juce::MidiBuffer out;
+    if (global != curGlobal || (global && outTrack != curOutTrack))
+    {
+        if (curGlobal) consumer.flush (out, 0);
+        else flushLocal (out, 0);
+        curGlobal = global;
+        curOutTrack = outTrack;
+    }
+    if (global)
+        consumer.consume (bus.track (outTrack), round, numSamples, out);
+    else
+    {
+        trackLocal (midi);
+        out.addEvents (midi, 0, numSamples, 0);
+    }
+    midi.swapWith (out);
 
     uiRunning = engine.isRunning();
     uiLastNote = engine.lastInputNote();
@@ -143,13 +302,14 @@ void AbleChordProcessor::processBlockBypassed (juce::AudioBuffer<float>& audio, 
     audio.clear();
     if (! wasBypassed)
     {
-        // flush sounding notes once, then pass input through untouched
-        juce::MidiBuffer dummy;
-        engine.allNotesOff();
-        engine.process (dummy, 1, readSettings(), {});
-        for (const auto m : dummy)
-            if (m.getMessage().isNoteOff())
-                midi.addEvent (m.getMessage(), 0);
+        // flush sounding notes once, leave the global track, then pass input through untouched
+        juce::MidiBuffer offs;
+        if (curGlobal) consumer.flush (offs, 0);
+        else flushLocal (offs, 0);
+        curGlobal = false;
+        updateMembership (false);
+        engine.reset();
+        midi.addEvents (offs, 0, -1, 0);
         wasBypassed = true;
     }
 }
@@ -159,7 +319,10 @@ void AbleChordProcessor::getStateInformation (juce::MemoryBlock& dest)
     auto state = apvts.copyState();
     state.setProperty ("keys", keysToString(), nullptr);
     if (auto xml = state.createXml())
+    {
+        xml->addChildElement (presets.toXml().release());
         copyXmlToBinary (*xml, dest);
+    }
 }
 
 void AbleChordProcessor::setStateInformation (const void* data, int size)
@@ -167,10 +330,15 @@ void AbleChordProcessor::setStateInformation (const void* data, int size)
     if (auto xml = getXmlFromBinary (data, size))
         if (xml->hasTagName (apvts.state.getType()))
         {
+            presets.fromXml (xml->getChildByName ("Presets"));
+            xml->deleteAllChildElementsWithTagName ("Presets");
             auto state = juce::ValueTree::fromXml (*xml);
             if (state.hasProperty ("keys"))
                 keysFromString (state["keys"].toString());
             apvts.replaceState (state);
+            ac::GlobalBus::get().setName (busId, getPluginName());
+            lastTimerKey = currentMacroKey(); // loaded controls already match; don't re-apply
+            ++presetsVersion;
         }
 }
 

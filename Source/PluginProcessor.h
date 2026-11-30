@@ -1,12 +1,14 @@
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "PulseEngine.h"
+#include "MacroPresets.h"
+#include "TrackBus.h"
 
-class AbleChordProcessor : public juce::AudioProcessor
+class AbleChordProcessor : public juce::AudioProcessor, private juce::Timer
 {
 public:
     AbleChordProcessor();
-    ~AbleChordProcessor() override = default;
+    ~AbleChordProcessor() override;
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
@@ -41,10 +43,24 @@ public:
     void clearKeys();
     std::atomic<int> keysVersion { 0 };
 
+    // --- macro presets (message thread)
+    juce::uint32 currentMacroKey() const;
+    const ac::MacroPresets& getPresets() const { return presets; }
+    void storePreset();                   // save current settings under the current macro combination
+    void deletePreset();                  // remove the preset at the current combination
+    void recallPreset (juce::uint32 key); // move the macros to a stored combination
+    std::atomic<int> presetsVersion { 0 };
+
+    // --- global tracks
+    int getBusId() const { return busId; }
+    juce::String getPluginName() const { return apvts.state.getProperty ("name", "AbleChord " + juce::String (busId)).toString(); }
+    void setPluginName (const juce::String&);
+
     // UI feedback (read from the message thread)
     std::atomic<bool> uiRunning { false };
     std::atomic<int> uiLastNote { mp::kRootNote };
     std::atomic<double> uiBpm { 120.0 };
+    std::atomic<bool> uiPresetActive { false };
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
@@ -52,10 +68,26 @@ private:
     juce::String keysToString() const;
     void keysFromString (const juce::String&);
 
+    void timerCallback() override;                // preset recall / auto-save
+    void applySettings (const mp::Settings&);     // write a preset into the parameters
+    void updateMembership (bool active);
+    void trackLocal (const juce::MidiBuffer&);    // remember what the local output left sounding
+    void flushLocal (juce::MidiBuffer&, int pos);
+
     std::array<std::atomic<int>, mp::kNumKeys> keyVel;
 
     mp::PulseEngine engine;
     bool wasBypassed = false;
+    double sampleRate = 44100.0;
+
+    ac::MacroPresets presets;
+    juce::uint32 lastTimerKey = 0xffffffffu;
+
+    const int busId = ac::GlobalBus::get().newId();
+    ac::TrackConsumer consumer;
+    int curRegTrack = 0, curLayer = 0, curOutTrack = 0;
+    bool curGlobal = false;
+    std::array<juce::uint8, 128> localSounding {}; // channel of locally sounding note, 0 = off
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AbleChordProcessor)
 };

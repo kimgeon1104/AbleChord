@@ -98,6 +98,39 @@ The key selection and the chosen view are saved with presets and Live Sets, but 
 All parameters except the key selection can be automated and mapped with Configure.
 The LED at the top left lights while output is running.
 
+### Macros and presets
+Four macro knobs (Macro 1-4, 0-127 each) are host parameters, so they can be automated or mapped to a Live Rack macro.
+Together the four values form a **preset address**:
+
+- **Store** saves every local setting (mode, clock, channel, keys ...) under the current macro values, e.g. `12/0/0/0`.
+- When the macros land on a stored combination, that preset is used immediately and the controls jump to it.
+- While a preset is active, edits are saved back into it automatically.
+- A combination with nothing stored keeps the previous settings. **Delete** removes the preset at the current combination.
+- *Stored presets* lists every combination; picking one moves the macros there.
+
+Presets are saved with the Live Set / preset of that AbleChord.
+
+### Global tracks
+AbleChord has 128 **global tracks** shared by every AbleChord in the Live Set (they are internal buses, not Live tracks).
+
+| Control | What it does |
+|---|---|
+| Name | This plugin's name, shown in track listings. |
+| Register | Publishes this plugin's notes to a global track (Off = not registered). |
+| Layer | Priority on that track (1-16, higher wins). |
+| Output: Local | Outputs this plugin's own notes (default). |
+| Output: Global + Track | Outputs the merged notes of the chosen global track instead of its own. |
+
+Merging rules:
+- When several plugins hold the **same pitch at the same time**, only the highest layer's note is output (its velocity and channel).
+  With equal layers the most recent note wins. When the top note ends, a lower layer still holding that pitch shows through.
+- Pitches that don't overlap pass through unchanged, so plugins can overlap partially.
+- Live processes plugins in parallel, so the merged output is **one audio block late** (2-12 ms depending on buffer size).
+- A plugin that is removed, turned off or registered elsewhere releases its notes on the track.
+
+Example: three AbleChords. A (layer 1) and B (layer 2) both register to track 1, C outputs Global / track 1.
+One receiving Live track takes *MIDI From* C and sends it to the Launchpad, so pads lit by both A and B show B's colour.
+
 ### Tempo sync details
 - AbleChord follows Live's transport: tempo, play/stop state and song position, read every audio block.
 - The grid is counted in quarter notes from the song start. Time signatures are not taken into account, so 1/1
@@ -114,7 +147,8 @@ Requires Visual Studio 2022 Build Tools, CMake and Ninja.
 JUCE is taken from `../LoopbackMixer/JUCE` if it exists, otherwise JUCE 8.0.4 is downloaded at configure time.
 Pass `-DJUCE_DIR=<path>` to use another JUCE checkout.
 
-- `build/AbleChordTest_artefacts/Release/AbleChordTest.exe`: offline tests of the timing engine (26 tests)
-- `build/AbleChordShot_artefacts/Release/AbleChordShot.exe out.png [rel] [lp] [drum]`: renders the editor to a PNG
+- `build/AbleChordTest_artefacts/Release/AbleChordTest.exe`: offline tests of the timing engine (36 tests)
+- `build/AbleChordShot_artefacts/Release/AbleChordShot.exe out.png [rel] [lp] [drum]`: renders the editor to a PNG;
+  `AbleChordShot.exe x bus` runs three instances against one global track as an integration check
 
 > The plugin used to be called MidiPulse. Its plugin ID is unchanged, so Live Sets saved with MidiPulse still open.

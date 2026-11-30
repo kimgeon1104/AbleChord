@@ -20,6 +20,8 @@ private:
     void setLpLayout (int layout); // LaunchpadGrid::Layout
     void applyVelEdit();
     void keysChanged();
+    void refreshPresets();
+    void refreshTracks();
 
     using SliderAtt = juce::AudioProcessorValueTreeState::SliderAttachment;
     using ButtonAtt = juce::AudioProcessorValueTreeState::ButtonAttachment;
@@ -61,6 +63,24 @@ private:
     std::unique_ptr<SliderAtt> defaultVelAtt;
     juce::TextButton clearBtn { "Clear" };
     int seenKeysVersion = -1, hoverNote = -1;
+
+    // Macros & presets
+    std::array<Labeled, 4> macros;
+    juce::TextButton storeBtn { "Store" }, deleteBtn { "Delete" };
+    juce::ComboBox presetBox;
+    juce::Label presetInfo;
+    std::vector<juce::uint32> presetKeys;
+    int seenPresetsVersion = -1;
+    juce::uint32 seenMacroKey = 0xffffffffu;
+
+    // Global tracks
+    juce::Label nameLbl, regLbl, layerLbl, outLbl, outTrackLbl, regInfo, outInfo;
+    juce::TextEditor nameEdit;
+    juce::ComboBox regTrackBox, outModeBox, outTrackBox;
+    juce::Slider layerSlider;
+    std::unique_ptr<ComboAtt> regTrackAtt, outModeAtt, outTrackAtt;
+    std::unique_ptr<SliderAtt> layerAtt;
+    int trackTick = 0;
 
     juce::Label status;
     bool ledOn = false;

@@ -2,6 +2,8 @@
 #include "PulseEngine.h"
 #include "KeyModel.h"
 #include "LaunchpadGrid.h"
+#include "TrackBus.h"
+#include "MacroPresets.h"
 #include <cstdio>
 
 namespace
@@ -195,6 +197,78 @@ int main()
         check (LaunchpadGrid::noteFor (L::Drum, 0, 0) == 36 && LaunchpadGrid::noteFor (L::Drum, 3, 7) == 67
                    && LaunchpadGrid::noteFor (L::Drum, 4, 0) == 68 && LaunchpadGrid::noteFor (L::Drum, 7, 7) == 99,
                "Launchpad User 1: 36..67 left half, 68..99 right half");
+    }
+
+    // 12) Global track: layered merge, one block late
+    {
+        auto tb = std::make_unique<ac::TrackBus>();
+        ac::TrackConsumer c;
+        const int hi = 1, lo = 2;
+        tb->setMember (hi, 2, true);
+        tb->setMember (lo, 1, true);
+
+        auto pub = [&] (juce::uint64 round, int id, int layer, std::vector<std::tuple<int, bool, int, int>> evs) {
+            juce::MidiBuffer m;
+            for (auto& [pos, on, note, vel] : evs)
+                m.addEvent (on ? juce::MidiMessage::noteOn (1, note, (juce::uint8) vel) : juce::MidiMessage::noteOff (1, note), pos);
+            tb->publish (round, id, layer, m);
+        };
+        auto take = [&] (juce::uint64 round) {
+            juce::MidiBuffer out;
+            c.consume (*tb, round, 512, out);
+            std::vector<Ev> v;
+            for (const auto m : out)
+            {
+                auto msg = m.getMessage();
+                v.push_back ({ m.samplePosition, msg.isNoteOn(), msg.getNoteNumber(), msg.isNoteOn() ? msg.getVelocity() : 0 });
+            }
+            return v;
+        };
+
+        take (1); // prime: history before the consumer started is skipped
+        pub (1, lo, 1, { { 0, true, 60, 10 }, { 0, true, 62, 20 } });
+        pub (1, hi, 2, { { 0, true, 60, 90 } });
+        check (take (1).empty(), "Bus: same-round output is held back (1 block latency)");
+        auto r2 = take (2);
+        int on60 = 0, on62 = 0, vel60 = 0;
+        for (auto& e : r2) { if (e.on && e.note == 60) { ++on60; vel60 = e.vel; } if (e.on && e.note == 62) ++on62; }
+        check (on60 == 1 && vel60 == 90 && on62 == 1, "Bus: overlapping pitch -> higher layer wins, others pass");
+
+        pub (2, lo, 1, { { 3, false, 60, 0 }, { 3, true, 60, 11 } }); // lower layer retriggers under the top
+        check (take (3).empty(), "Bus: lower-layer retrigger is masked while the top holds");
+
+        pub (3, hi, 2, { { 5, false, 60, 0 } });
+        auto r4 = take (4);
+        check (r4.size() == 2 && ! r4[0].on && r4[1].on && r4[1].vel == 11 && r4[1].t == 5,
+               "Bus: when the top releases, the lower layer shows through");
+
+        pub (4, hi, 2, { { 7, true, 60, 99 } });
+        pub (4, hi, 2, {});
+        auto r5 = take (5);
+        check (c.soundingVel (60) == 99 && r5.size() == 2, "Bus: top layer comes back over the lower one");
+
+        tb->setMember (lo, 0, false);
+        auto r6 = take (6);
+        int offs62 = 0; for (auto& e : r6) offs62 += (! e.on && e.note == 62);
+        check (offs62 == 1 && c.soundingVel (60) == 99, "Bus: unregistered plugin's notes are released");
+
+        tb->setMember (3, 2, true); // same layer as hi: most recent note-on wins
+        pub (6, 3, 2, { { 1, true, 60, 33 } });
+        take (7);
+        check (c.soundingVel (60) == 33, "Bus: equal layers -> most recent note wins");
+    }
+    // 13) Macro presets
+    {
+        ac::MacroPresets p;
+        mp::Settings s; s.keyVel[40] = 77; s.mode = mp::Mode::Always; s.gate = 0.9f;
+        const auto k = ac::macroKey (12, 0, 127, 5);
+        p.set (k, s);
+        check (p.lookup (k) != nullptr && p.lookup (k)->keyVel[40] == 77 && p.lookup (ac::macroKey (12, 0, 127, 6)) == nullptr,
+               "Presets: exact macro combination lookup");
+        auto xml = p.toXml();
+        ac::MacroPresets q; q.fromXml (xml.get());
+        check (q.get (k) != nullptr && *q.get (k) == s, "Presets: XML round trip");
+        check (ac::macroKeyText (k) == "12/0/127/5", "Presets: key text");
     }
 
     std::printf ("\n%s (%d failures)\n", failures ? "FAILED" : "ALL PASSED", failures);

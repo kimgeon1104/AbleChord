@@ -45,6 +45,15 @@ struct Settings
     bool retrigger = true;      // fire immediately when output starts
     bool runWhenStopped = true; // synced mode with transport stopped: free-run at host tempo
     std::array<juce::uint8, kNumKeys> keyVel {}; // 0 = key not selected, else its velocity
+
+    bool operator== (const Settings& o) const
+    {
+        return mode == o.mode && fireOnRelease == o.fireOnRelease && latch == o.latch && pitchMode == o.pitchMode
+               && std::abs (velWeight - o.velWeight) < 1.0e-4f && sync == o.sync && division == o.division
+               && std::abs (rateHz - o.rateHz) < 1.0e-3 && std::abs (gate - o.gate) < 1.0e-4f && channel == o.channel
+               && thru == o.thru && retrigger == o.retrigger && runWhenStopped == o.runWhenStopped && keyVel == o.keyVel;
+    }
+    bool operator!= (const Settings& o) const { return ! (*this == o); }
 };
 
 struct HostTime

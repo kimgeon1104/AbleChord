@@ -4,9 +4,11 @@ namespace
 {
 const juce::Colour kBg { 0xff1e2126 }, kPanel { 0xff2a2e35 }, kAccent { 0xffffa53d }, kText { 0xffd8dce2 },
     kDim { 0xff7d848f };
-constexpr int kW = 900, kH = 650;
+constexpr int kW = 900, kH = 794;
 constexpr int kAreaH = 284; // keyboard / grid area height
-constexpr int kKeysTop = 284;
+constexpr int kMacroTop = 284;
+constexpr int kMacroH = 136;
+constexpr int kKeysTop = kMacroTop + kMacroH + 8;
 
 juce::String nn (int n) { return juce::MidiMessage::getMidiNoteName (n, true, true, 3); }
 } // namespace
@@ -42,6 +44,65 @@ AbleChordEditor::AbleChordEditor (AbleChordProcessor& p) : AudioProcessorEditor 
     makeToggle (retrigger, retriggerAtt, "retrigger", "Retrigger");
     makeToggle (runStopped, runStoppedAtt, "runStopped", "Run when stopped");
     makeToggle (thru, thruAtt, "thru", "MIDI Thru");
+
+    // --- macros & presets
+    for (int i = 0; i < 4; ++i)
+        makeKnob (macros[(size_t) i], "macro" + juce::String (i + 1), "Macro " + juce::String (i + 1));
+    storeBtn.onClick = [this] { proc.storePreset(); refreshPresets(); };
+    deleteBtn.onClick = [this] { proc.deletePreset(); refreshPresets(); };
+    presetBox.setTextWhenNothingSelected ("Stored presets");
+    presetBox.onChange = [this] {
+        const int i = presetBox.getSelectedItemIndex();
+        if (i >= 0 && i < (int) presetKeys.size()) proc.recallPreset (presetKeys[(size_t) i]);
+    };
+    presetInfo.setColour (juce::Label::textColourId, kDim);
+    presetInfo.setFont (juce::FontOptions (12.0f));
+    for (auto* c : std::initializer_list<juce::Component*> { &storeBtn, &deleteBtn, &presetBox, &presetInfo })
+        addAndMakeVisible (*c);
+
+    // --- global tracks
+    nameLbl.setText ("Name", juce::dontSendNotification);
+    regLbl.setText ("Register", juce::dontSendNotification);
+    layerLbl.setText ("Layer", juce::dontSendNotification);
+    outLbl.setText ("Output", juce::dontSendNotification);
+    outTrackLbl.setText ("Track", juce::dontSendNotification);
+    for (auto* l : { &nameLbl, &regLbl, &layerLbl, &outLbl, &outTrackLbl })
+    {
+        l->setColour (juce::Label::textColourId, kDim);
+        addAndMakeVisible (*l);
+    }
+    for (auto* l : { &regInfo, &outInfo })
+    {
+        l->setColour (juce::Label::textColourId, kDim);
+        l->setFont (juce::FontOptions (12.0f));
+        l->setMinimumHorizontalScale (0.7f);
+        addAndMakeVisible (*l);
+    }
+    nameEdit.setText (proc.getPluginName(), juce::dontSendNotification);
+    nameEdit.setColour (juce::TextEditor::backgroundColourId, kPanel.brighter (0.1f));
+    nameEdit.setColour (juce::TextEditor::outlineColourId, kDim);
+    nameEdit.setColour (juce::TextEditor::focusedOutlineColourId, kAccent);
+    nameEdit.setColour (juce::TextEditor::textColourId, kText);
+    nameEdit.onReturnKey = [this] { proc.setPluginName (nameEdit.getText()); nameEdit.setText (proc.getPluginName(), false); refreshTracks(); };
+    nameEdit.onFocusLost = nameEdit.onReturnKey;
+    addAndMakeVisible (nameEdit);
+
+    regTrackBox.addItem ("Off", 1);
+    for (int t = 1; t <= ac::kNumTracks; ++t)
+    {
+        regTrackBox.addItem ("Track " + juce::String (t), t + 1);
+        outTrackBox.addItem ("Track " + juce::String (t), t);
+    }
+    outModeBox.addItemList ({ "Local", "Global" }, 1);
+    for (auto* c : { &regTrackBox, &outModeBox, &outTrackBox })
+        addAndMakeVisible (*c);
+    regTrackAtt = std::make_unique<ComboAtt> (proc.apvts, "regTrack", regTrackBox);
+    outModeAtt = std::make_unique<ComboAtt> (proc.apvts, "outMode", outModeBox);
+    outTrackAtt = std::make_unique<ComboAtt> (proc.apvts, "outTrack", outTrackBox);
+    layerSlider.setSliderStyle (juce::Slider::IncDecButtons);
+    layerSlider.setTextBoxStyle (juce::Slider::TextBoxLeft, false, 44, 24);
+    addAndMakeVisible (layerSlider);
+    layerAtt = std::make_unique<SliderAtt> (proc.apvts, "layer", layerSlider);
 
     // --- keys: shared model for keyboard and Launchpad views
     keyModel.getVel = [this] (int n) { return proc.getKeyVel (n); };
@@ -116,6 +177,7 @@ AbleChordEditor::AbleChordEditor (AbleChordProcessor& p) : AudioProcessorEditor 
     setLpLayout ((int) proc.apvts.state.getProperty ("lpLayout", 0));
     setView ((int) proc.apvts.state.getProperty ("keysView", 0));
     startTimerHz (20);
+    refreshTracks();
     timerCallback(); // sync markers/labels immediately instead of after the first tick
 }
 
@@ -249,9 +311,54 @@ void AbleChordEditor::keysChanged()
     updateKeyInfo();
 }
 
+void AbleChordEditor::refreshPresets()
+{
+    const auto& all = proc.getPresets().all();
+    presetKeys.clear();
+    presetBox.clear (juce::dontSendNotification);
+    int id = 1;
+    for (auto& [k, s] : all)
+    {
+        int count = 0;
+        for (auto v : s.keyVel) count += v > 0;
+        presetBox.addItem (ac::macroKeyText (k) + "   (" + juce::String (count) + " keys)", id++);
+        presetKeys.push_back (k);
+    }
+    presetBox.setTextWhenNothingSelected ("Stored presets (" + juce::String ((int) all.size()) + ")");
+
+    const auto key = proc.currentMacroKey();
+    const bool stored = proc.getPresets().get (key) != nullptr;
+    for (size_t i = 0; i < presetKeys.size(); ++i)
+        if (presetKeys[i] == key) presetBox.setSelectedItemIndex ((int) i, juce::dontSendNotification);
+    presetInfo.setText ("Macros " + ac::macroKeyText (key) + (stored ? "   = stored preset (edits auto-save)" : "   = no preset (Store to save)"),
+                        juce::dontSendNotification);
+    presetInfo.setColour (juce::Label::textColourId, stored ? kAccent : kDim);
+    deleteBtn.setEnabled (stored);
+    seenPresetsVersion = proc.presetsVersion.load();
+    seenMacroKey = key;
+}
+
+void AbleChordEditor::refreshTracks()
+{
+    auto& bus = ac::GlobalBus::get();
+    const int reg = (int) proc.apvts.getRawParameterValue ("regTrack")->load();
+    const bool global = proc.apvts.getRawParameterValue ("outMode")->load() > 0.5f;
+    const int out = (int) proc.apvts.getRawParameterValue ("outTrack")->load();
+    regInfo.setText (reg > 0 ? "Track " + juce::String (reg) + ": " + bus.describe (reg) : juce::String ("Not registered: notes stay local"),
+                     juce::dontSendNotification);
+    outInfo.setText (global ? "Outputs Track " + juce::String (out) + " merged (1 block late): " + bus.describe (out)
+                            : juce::String ("Outputs this plugin's own notes"),
+                     juce::dontSendNotification);
+    outTrackBox.setEnabled (global);
+    layerSlider.setEnabled (reg > 0);
+}
+
 void AbleChordEditor::timerCallback()
 {
     updateEnablement();
+    if (proc.presetsVersion.load() != seenPresetsVersion || proc.currentMacroKey() != seenMacroKey)
+        refreshPresets();
+    if (++trackTick % 5 == 0) refreshTracks();
 
     const bool on = proc.uiRunning.load();
     if (on != ledOn) { ledOn = on; repaint (0, 0, 60, 44); }
@@ -285,12 +392,18 @@ void AbleChordEditor::paint (juce::Graphics& g)
     g.setColour (kPanel);
     g.fillRoundedRectangle (10.0f, 44.0f, kW - 20.0f, 112.0f, 6.0f);
     g.fillRoundedRectangle (10.0f, 164.0f, kW - 20.0f, 112.0f, 6.0f);
+    g.fillRoundedRectangle (10.0f, (float) kMacroTop, kW - 20.0f, (float) kMacroH, 6.0f);
     g.fillRoundedRectangle (10.0f, (float) kKeysTop, kW - 20.0f, (float) (kH - kKeysTop - 10), 6.0f);
 
     g.setColour (kDim);
     g.setFont (juce::FontOptions (11.0f));
     g.drawText ("TRIGGER", 20, 46, 100, 14, juce::Justification::centredLeft);
     g.drawText ("CLOCK", 20, 166, 100, 14, juce::Justification::centredLeft);
+    g.drawText ("MACROS  (4 values = preset address)", 20, kMacroTop + 2, 300, 14, juce::Justification::centredLeft);
+    g.drawText ("GLOBAL TRACK", 470, kMacroTop + 2, 200, 14, juce::Justification::centredLeft);
+    g.setColour (kBg);
+    g.drawVerticalLine (460, (float) kMacroTop + 6, (float) (kMacroTop + kMacroH - 6));
+    g.setColour (kDim);
     g.drawText ("KEYS   click: select / focus   right-click: remove   0-9 + Enter or Up/Down: velocity of focused key",
                 20, kKeysTop + 2, kW - 40, 14, juce::Justification::centredLeft);
 }
@@ -324,6 +437,32 @@ void AbleChordEditor::resized()
     retrigger.setBounds (530, y + 4, 150, 24);
     runStopped.setBounds (530, y + 34, 150, 24);
     thru.setBounds (700, y + 4, 140, 24);
+
+    // --- Macros & presets
+    y = kMacroTop + 20;
+    for (int i = 0; i < 4; ++i)
+    {
+        macros[(size_t) i].label.setBounds (20 + i * 62, y - 4, 62, 18);
+        macros[(size_t) i].slider.setBounds (24 + i * 62, y + 12, 56, 70);
+    }
+    storeBtn.setBounds (272, y + 4, 80, 24);
+    deleteBtn.setBounds (360, y + 4, 80, 24);
+    presetBox.setBounds (272, y + 36, 168, 24);
+    presetInfo.setBounds (20, y + 90, 430, 18);
+
+    // --- Global track
+    nameLbl.setBounds (470, y, 60, 24);
+    nameEdit.setBounds (530, y, 200, 24);
+    regLbl.setBounds (470, y + 28, 60, 24);
+    regTrackBox.setBounds (530, y + 28, 110, 24);
+    layerLbl.setBounds (650, y + 28, 46, 24);
+    layerSlider.setBounds (696, y + 28, 110, 24);
+    outLbl.setBounds (470, y + 56, 60, 24);
+    outModeBox.setBounds (530, y + 56, 110, 24);
+    outTrackLbl.setBounds (650, y + 56, 46, 24);
+    outTrackBox.setBounds (696, y + 56, 110, 24);
+    regInfo.setBounds (470, y + 82, 410, 16);
+    outInfo.setBounds (470, y + 98, 410, 16);
 
     // --- Keys
     y = kKeysTop + 20;

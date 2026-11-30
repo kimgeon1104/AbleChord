@@ -99,6 +99,41 @@ Launchpad 보기에서는 **Absolute** 모드를 쓴다. Relative 모드는 모�
 모든 파라미터는 오토메이션할 수 있다(Configure로 Live 컨트롤에 매핑 가능).
 왼쪽 위 LED는 출력이 동작 중일 때 켜진다.
 
+## 매크로와 전역 트랙
+
+### 매크로와 프리셋
+매크로 노브 4개(Macro 1~4, 각 0~127)는 호스트 파라미터라서 오토메이션하거나 Live Rack 매크로에 매핑할 수 있다.
+네 값의 조합이 **프리셋 주소**다.
+
+- **Store**: 지금의 지역 설정 전체(모드, 클럭, 채널, 건반 등)를 현재 매크로 값(예: `12/0/0/0`)에 저장한다.
+- 매크로가 저장된 조합에 오면 그 프리셋이 즉시 적용되고 컨트롤도 그 값으로 바뀐다.
+- 프리셋이 적용된 상태에서 값을 고치면 그 프리셋에 자동 저장된다.
+- 저장되지 않은 조합에서는 직전 설정이 유지된다. **Delete**는 현재 조합의 프리셋을 지운다.
+- *Stored presets* 목록에서 고르면 매크로가 그 조합으로 이동한다.
+
+프리셋은 그 AbleChord의 Live 세트/프리셋과 함께 저장된다.
+
+### 전역 트랙
+Live 세트 안의 모든 AbleChord가 공유하는 **전역 트랙 128개**가 있다(Live 트랙이 아니라 내부 버스다).
+
+| 항목 | 설명 |
+|---|---|
+| Name | 이 플러그인의 이름. 트랙 목록에 표시된다. |
+| Register | 이 플러그인의 노트를 전역 트랙에 등록한다(Off = 등록 안 함). |
+| Layer | 그 트랙에서의 우선순위(1~16, 높을수록 우선). |
+| Output: Local | 이 플러그인 자신의 노트를 출력한다(기본값). |
+| Output: Global + Track | 자신의 노트 대신, 고른 전역 트랙에 모인 노트를 합쳐서 출력한다. |
+
+합치는 규칙:
+- 여러 플러그인이 **같은 pitch를 같은 시점에** 내고 있으면 레이어가 가장 높은 노트만 나간다(그 노트의 velocity와 채널).
+  레이어가 같으면 가장 최근 노트가 이긴다. 위 레이어 노트가 끝났을 때 아래 레이어가 그 음을 잡고 있으면 아래 것이 드러난다.
+- 겹치지 않는 pitch는 그대로 통과하므로, 일부만 겹치면 겹친 음만 레이어 처리된다.
+- Live가 플러그인을 병렬로 처리하므로 합쳐진 출력은 **한 오디오 블록 늦게** 나간다(버퍼 크기에 따라 2~12ms).
+- 삭제되거나 꺼지거나 다른 트랙으로 등록을 바꾼 플러그인의 노트는 트랙에서 해제된다.
+
+예: AbleChord 3개. A(레이어 1)와 B(레이어 2)를 트랙 1에 등록하고, C의 출력을 Global / 트랙 1로 둔다.
+Live 트랙 하나가 C를 *MIDI From*으로 받아 Launchpad로 보내면, A와 B가 같이 켠 패드는 B의 색으로 나온다.
+
 ## 빌드
 
 ```powershell
@@ -111,5 +146,6 @@ JUCE는 `../LoopbackMixer/JUCE`가 있으면 그것을 쓰고, 없으면 configu
 
 > 이전 이름은 MidiPulse다. 플러그인 ID는 그대로 유지했으므로 MidiPulse로 저장한 Live 세트도 그대로 열린다.
 
-- `build/AbleChordTest_artefacts/Release/AbleChordTest.exe`: 타이밍 엔진 오프라인 테스트(26개)
-- `build/AbleChordShot_artefacts/Release/AbleChordShot.exe out.png [rel] [lp] [drum]`: UI 스냅샷 렌더
+- `build/AbleChordTest_artefacts/Release/AbleChordTest.exe`: 타이밍 엔진 오프라인 테스트(36개)
+- `build/AbleChordShot_artefacts/Release/AbleChordShot.exe out.png [rel] [lp] [drum]`: UI 스냅샷 렌더.
+  `AbleChordShot.exe x bus`: 인스턴스 3개로 전역 트랙 통합 점검
