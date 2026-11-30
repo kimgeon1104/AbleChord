@@ -283,6 +283,45 @@ void AbleChordProcessor::updateMembership (bool active)
     curLayer = layer;
 }
 
+void AbleChordProcessor::trackInput (const juce::MidiBuffer& in, int numSamples)
+{
+    samplesSinceOn += numSamples;
+    for (const auto e : in)
+    {
+        const auto msg = e.getMessage();
+        if (msg.isNoteOn())
+        {
+            inputHeld[(size_t) msg.getNoteNumber()] = (juce::uint8) juce::jmax (1, (int) msg.getVelocity());
+            lastOnNote = msg.getNoteNumber();
+            lastOnVel = msg.getVelocity();
+            samplesSinceOn = numSamples - e.samplePosition;
+        }
+        else if (msg.isNoteOff()) inputHeld[(size_t) msg.getNoteNumber()] = 0;
+        else if (msg.isAllNotesOff() || msg.isAllSoundOff()) inputHeld.fill (0);
+    }
+}
+
+void AbleChordProcessor::handOverInput (bool toMulti, const mp::Settings& s, const mp::HostTime& t, const pt::Compiled* pat)
+{
+    bool any = false;
+    for (int n = 0; n < 128; ++n)
+    {
+        if (inputHeld[(size_t) n] == 0) continue;
+        any = true;
+        const auto on = juce::MidiMessage::noteOn (1, n, inputHeld[(size_t) n]);
+        if (toMulti) player.inject (on, s, pat);
+        else engine.inject (on, s, t, localBuf, 0);
+    }
+    // A tap that ended just before the switch (key already up) still triggers the new engine.
+    if (! any && lastOnNote >= 0 && samplesSinceOn < sampleRate * 0.1)
+    {
+        const auto on = juce::MidiMessage::noteOn (1, lastOnNote, (juce::uint8) juce::jmax (1, lastOnVel));
+        const auto off = juce::MidiMessage::noteOff (1, lastOnNote);
+        if (toMulti) { player.inject (on, s, pat); player.inject (off, s, pat); }
+        else { engine.inject (on, s, t, localBuf, 0); engine.inject (off, s, t, localBuf, 0); }
+    }
+}
+
 void AbleChordProcessor::trackLocal (const juce::MidiBuffer& m)
 {
     for (const auto e : m)
@@ -346,11 +385,13 @@ void AbleChordProcessor::processBlock (juce::AudioBuffer<float>& audio, juce::Mi
         if (settings.multi) engine.flushInto (localBuf, 0);
         else player.flushInto (localBuf, 0);
         curMulti = settings.multi;
+        handOverInput (curMulti, settings, t, pat); // keys already down keep working in the new engine
     }
     if (settings.multi)
         player.process (midi, localBuf, numSamples, settings, mp::PulseEngine::stepSamplesFor (settings, t, sampleRate), pat);
     else
         engine.processInto (midi, localBuf, numSamples, settings, t);
+    trackInput (midi, numSamples);
 
     // Contribute to the registered global track.
     updateMembership (true);

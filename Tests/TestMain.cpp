@@ -400,6 +400,62 @@ int main()
         auto mp2 = playPat (false);
         check (velAt (mp2, 62, 200) == 0 && velAt (mp2, 65, 200) == 90, "Poly input off, Multi Hold: one voice follows the last key");
     }
+    // 9f) Multi follows the main trigger Mode (Always / Release / Latch) and Absolute / Relative
+    {
+        auto velAt = [] (const std::vector<Ev>& ev, int note, long long t) {
+            int v = 0;
+            for (auto& e : ev) if (e.note == note && e.t <= t) v = e.on ? e.vel : 0;
+            return v;
+        };
+        // one layer: key C2 (48) at steps 0-1 of 4 (blinks every pass)
+        pt::Pattern pat; pat.length = 4; pat.mode = pt::PlayMode::Hold; pat.loop = false;
+        pt::Layer l; l.keyVel[48] = 90; l.fill (0, 1, l.newId()); pat.layers = { l };
+        auto c = pt::Compiled::from (pat);
+        auto play = [&] (mp::Settings s, std::vector<Ev> input, int blocks) {
+            s.multi = true;
+            pt::PatternPlayer pl; pl.prepare (SR);
+            std::vector<Ev> out;
+            for (int b = 0; b < blocks; ++b)
+            {
+                juce::MidiBuffer in, o;
+                keys (input) ((long long) b * BS, in);
+                pl.process (in, o, BS, s, 4800.0, c.get());
+                for (const auto m : o)
+                {
+                    auto msg = m.getMessage();
+                    if (msg.isNoteOn() || msg.isNoteOff())
+                        out.push_back ({ (long long) b * BS + m.samplePosition, msg.isNoteOn(), msg.getNoteNumber(), msg.isNoteOn() ? msg.getVelocity() : 0 });
+                }
+            }
+            return out;
+        };
+        const long long P = 4800 * 4; // one pattern pass
+
+        mp::Settings always; always.mode = mp::Mode::Always; always.pitchMode = mp::PitchMode::Absolute;
+        auto a1 = play (always, {}, 100);
+        check (velAt (a1, 48, 100) == 90 && velAt (a1, 48, P * 2 + 100) == 90 && velAt (a1, 48, P * 2 + 4800 * 2 + 100) == 0,
+               "Multi Always + Absolute: loops without any input");
+        auto a2 = play (always, { { P + 2000, true, 62, 100 } }, 100);
+        check (velAt (a2, 48, P * 2 + 100) == 90 && velAt (a2, 62, P * 2 + 100) == 0, "Multi Always + Absolute: input pitch ignored");
+        always.pitchMode = mp::PitchMode::Relative;
+        auto a3 = play (always, { { P + 2000, true, 62, 100 }, { P + 3000, false, 62, 0 } }, 100);
+        check (velAt (a3, 48, 100) == 90 && velAt (a3, 62, P * 2 + 100) == 90 && velAt (a3, 48, P * 2 + 100) == 0,
+               "Multi Always + Relative: keeps looping, shifted to the last input (C2 before any input)");
+
+        mp::Settings latchS; latchS.mode = mp::Mode::Release; latchS.latch = true; latchS.fireOnRelease = false;
+        auto r1 = play (latchS, { { 0, true, 48, 100 }, { 1000, false, 48, 0 } }, 100);
+        check (velAt (r1, 48, P * 2 + 100) == 90, "Multi Release + Latch: keeps looping after the key is released");
+
+        mp::Settings fr; fr.mode = mp::Mode::Release; fr.latch = false; fr.fireOnRelease = true;
+        auto r2 = play (fr, { { 0, true, 48, 100 }, { 3000, false, 48, 0 } }, 100);
+        check (velAt (r2, 48, 2000) == 0 && velAt (r2, 48, 3100) == 90 && velAt (r2, 48, 3000 + P + 100) == 0,
+               "Multi Fire on Release: plays once, starting at release");
+
+        mp::Settings frl = fr; frl.latch = true;
+        auto r3 = play (frl, { { 0, true, 48, 100 }, { 3000, false, 48, 0 }, { 3000 + P * 2 + 100, true, 48, 100 } }, 100);
+        check (velAt (r3, 48, 3000 + P + 100) == 90 && velAt (r3, 48, 3000 + P * 2 + 500) == 0,
+               "Multi Fire on Release + Latch: loops from release until the next press");
+    }
     // 10) Keyboard velocity editing (KeyModel)
     {
         int vel[128] = {};

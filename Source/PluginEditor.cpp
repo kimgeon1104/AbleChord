@@ -657,8 +657,19 @@ void AbleChordEditor::timerCallback()
         const bool synced = sync.getToggleState();
         const double ms = synced ? 60000.0 / juce::jmax (1.0, bpm) * mp::divisionQuarters (division.getSelectedItemIndex())
                                  : 1000.0 / juce::jmax (0.01, (double) rate.slider.getValue());
-        patternPanel.setStepInfo ("1 step = " + (synced ? division.getText() + " @ " + juce::String (bpm, 1) + " BPM"
-                                                         : juce::String (rate.slider.getValue(), 2) + " Hz")
+        // Which trigger rule drives the pattern (main Mode + Release options).
+        const int m = mode.getSelectedItemIndex();
+        const bool fr = fireOnRelease.getToggleState(), la = latch.getToggleState();
+        const bool rel = pitchMode.getSelectedItemIndex() == 1;
+        juce::String how;
+        if (m == 2) how = rel ? "Always: loops, shifted by the last input" : "Always: loops (Absolute)";
+        else if (m == 1 && fr && la) how = "Release: starts on release, loops until next press";
+        else if (m == 1 && fr) how = "Release: plays once on release";
+        else if (m == 1 && la) how = "Latch: press starts, loops until next press";
+        patternPanel.setTriggerState (how.isEmpty(), "Trigger panel -> " + how + ". The play mode and Loop below apply when Mode is Hold.");
+        patternPanel.setStepInfo ("1 step = "
+                                  + (synced ? division.getText() + " @ " + juce::String (bpm, 1) + " BPM"
+                                            : juce::String (rate.slider.getValue(), 2) + " Hz")
                                   + "  (" + juce::String (ms, 1) + " ms)");
     }
     if (proc.presetsVersion.load() != seenPresetsVersion || proc.currentMacroKey() != seenMacroKey)

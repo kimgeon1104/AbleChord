@@ -9,6 +9,12 @@
 //  Trigger Poly  : every press starts its own voice; voices overlap (most recent wins ties).
 //  Loop          : at the end, a voice whose key is still held starts over.
 //
+// The main trigger Mode applies on top (the play modes above are used with Mode = Hold):
+//  Always               : one voice loops forever without input (Relative: shifted by the last input).
+//  Release + Latch      : a press (re)starts the pattern; it keeps looping after release until the next press.
+//  Fire on Release      : releasing all keys plays the pattern once.
+//  Fire on Release+Latch: releasing starts it looping; the next press stops it.
+//
 // Animation layers (e.g. imported GIFs) have a full key->velocity frame per step instead of
 // one key map + blocks; a note is (re)triggered when its velocity differs from the previous step.
 #include "PulseEngine.h"
@@ -409,7 +415,7 @@ public:
                   double stepSamples, const Compiled* c)
     {
         stepLen = juce::jmax (1.0, stepSamples);
-        polyInput = s.polyInput;
+        sync (s, c);
         auto it = in.cbegin();
         const auto end = in.cend();
 
@@ -433,12 +439,42 @@ public:
             handleInput (msg, c);
         }
         if (dirty) resolve (numSamples - 1, out, s, c);
+        samplesSinceOn += numSamples;
+    }
+
+    // Feed an input event without producing output yet (used to hand held keys over when
+    // switching to Multi); the next process() call plays the result.
+    void inject (const juce::MidiMessage& m, const mp::Settings& s, const Compiled* c)
+    {
+        sync (s, c);
+        handleInput (m, c);
     }
 
 private:
+    // Apply the trigger settings (and keep an Always voice running).
+    void sync (const mp::Settings& s, const Compiled* c)
+    {
+        polyInput = s.polyInput;
+        if (s.mode != trig || s.fireOnRelease != fireOnRelease || s.latch != latch)
+        {
+            // trigger mode changed: drop voices that no longer belong (held keys restart on next press)
+            trig = s.mode;
+            fireOnRelease = s.fireOnRelease;
+            latch = s.latch;
+            stopAll();
+            replayInput (c); // keys already down (or a tap just before) start the new rule at once
+        }
+        if (trig == mp::Mode::Always && c != nullptr && c->numLayers > 0)
+        {
+            bool any = false;
+            for (auto& v : voices) any |= v.active;
+            if (! any) { start (voices[0], lastNote, lastVel); voices[0].latched = true; }
+        }
+    }
+
     struct Voice
     {
-        bool active = false, fresh = false;
+        bool active = false, fresh = false, latched = false; // latched: keeps looping without a held key
         double pos = 0.0;
         int step = -1, note = 60, vel = 100, trigNote = -1;
         juce::uint64 order = 0;
@@ -465,8 +501,35 @@ private:
         v.vel = vel;
         v.trigNote = note;
         v.order = ++order;
+        v.latched = false;
         dirty = true;
     }
+
+    void stopAll()
+    {
+        for (auto& v : voices)
+            if (v.active) { v.active = false; dirty = true; }
+    }
+
+    // Re-apply the held keys under the current rule; a tap that ended within 100 ms counts too.
+    void replayInput (const Compiled* c)
+    {
+        if (c == nullptr || c->numLayers == 0) return;
+        bool any = false;
+        for (int n = 0; n < 128; ++n)
+            if (heldNotes[(size_t) n])
+            {
+                any = true;
+                handleInput (juce::MidiMessage::noteOn (1, n, (juce::uint8) juce::jmax (1, lastVel)), c);
+            }
+        if (! any && samplesSinceOn < sr * 0.1)
+        {
+            handleInput (juce::MidiMessage::noteOn (1, lastNote, (juce::uint8) juce::jmax (1, lastVel)), c);
+            handleInput (juce::MidiMessage::noteOff (1, lastNote), c);
+        }
+    }
+
+    bool releaseMode() const { return trig == mp::Mode::Release && (fireOnRelease || latch); }
 
     void handleInput (const juce::MidiMessage& m, const Compiled* c)
     {
@@ -476,7 +539,20 @@ private:
             if (! heldNotes[(size_t) n]) { heldNotes[(size_t) n] = true; ++heldCount; }
             lastNote = n;
             lastVel = m.getVelocity();
+            samplesSinceOn = 0.0;
             if (c == nullptr || c->numLayers == 0) return;
+
+            if (trig == mp::Mode::Always) // keeps running; Relative follows the latest key
+            {
+                for (auto& v : voices) if (v.active) { v.note = n; v.vel = lastVel; dirty = true; }
+                return;
+            }
+            if (releaseMode())
+            {
+                if (! fireOnRelease) { stopAll(); start (voices[0], n, lastVel); voices[0].latched = true; } // latch: restart
+                else if (latch) stopAll(); // fire-on-release + latch: the next press stops the run
+                return;                    // fire-on-release alone: nothing happens on press
+            }
 
             switch (mode (c))
             {
@@ -516,6 +592,17 @@ private:
                 heldNotes.fill (false);
                 heldCount = 0;
             }
+            if (trig == mp::Mode::Always) return;
+            if (releaseMode())
+            {
+                if (fireOnRelease && heldCount == 0 && c != nullptr && c->numLayers > 0)
+                {
+                    stopAll();
+                    start (voices[0], lastNote, lastVel);
+                    voices[0].latched = latch; // without latch: a one-shot
+                }
+                return;
+            }
             if (mode (c) == PlayMode::Hold)
                 for (auto& v : voices)
                     if (v.active && (heldCount == 0 || (polyInput && ! heldNotes[(size_t) v.trigNote])))
@@ -528,6 +615,7 @@ private:
 
     bool stillHeld (const Voice& v, const Compiled* c) const
     {
+        if (v.latched) return true;
         const bool perKey = mode (c) == PlayMode::TriggerPoly || (mode (c) == PlayMode::Hold && polyInput);
         return perKey ? heldNotes[(size_t) v.trigNote] : heldCount > 0;
     }
@@ -543,7 +631,7 @@ private:
             dirty = true;
             if (step >= c->length)
             {
-                if (c->loop && stillHeld (v, c))
+                if ((c->loop || v.latched) && stillHeld (v, c)) // Always / latched runs always loop
                 {
                     v.pos -= c->length * stepLen;
                     v.step = 0;
@@ -645,5 +733,8 @@ private:
     juce::uint64 order = 0;
     bool dirty = false;
     bool polyInput = true;
+    mp::Mode trig = mp::Mode::Hold;
+    double samplesSinceOn = 1e12;
+    bool fireOnRelease = false, latch = true;
 };
 } // namespace pt

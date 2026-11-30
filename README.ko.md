@@ -125,6 +125,12 @@ KEYS 툴바의 **Multi**를 켜면 일반 트리거 모드 대신 패턴을 재�
 - **재생 모드**: *Hold*는 키를 누르는 동안 재생하고 떼면 멈춘다. *Trigger Mono*는 키를 떼도 한 번은 끝까지 재생한다(다시 누르면 처음부터).
   *Trigger Poly*는 누를 때마다 독립된 재생을 시작한다. *Loop while held*를 켜면 끝에 도달했을 때 키를 아직 누르고 있으면 처음부터 다시 돈다.
   끄면 한 번 돌고 멈춘다.
+- **Multi에서의 Trigger 패널**: 위의 재생 모드는 Mode가 *Hold*일 때 적용된다. *Always*는 입력 없이 패턴을 계속 반복한다
+  (Absolute: 항상 같은 키, Relative: 마지막 입력 기준으로 옮김, 입력 전에는 C2 기준). *Release + Latch*: 누르면 (다시) 시작하고,
+  떼도 다음 입력까지 반복한다. *Fire on Release*: 떼면 한 번 재생하고, Latch까지 켜면 뗀 순간부터 다음에 누를 때까지 반복한다.
+  지금 어떤 규칙이 적용되는지는 패턴 패널 맨 아래 줄에 표시된다.
+- 일반 엔진과 Multi가 바뀌거나(예: 매크로로 프리셋 전환) 트리거 규칙이 바뀔 때, 이미 누르고 있는 키와 직전 100ms 안의 탭을 넘겨주므로
+  한 번 더 누르지 않아도 패턴이 바로 시작된다.
 - **구간 도구**: 눈금자를 드래그하거나 *All*로 스텝 구간을 고른 뒤, 선택한 레이어 또는 전체 레이어에 적용한다: *Fill*(채우기), *Clear*(지우기),
   *Insert*(빈 스텝 삽입, 전체 레이어면 패턴도 길어짐), *Delete*(스텝 삭제), *Copy*, *Paste*(구간 시작에 붙여넣기), *Duplicate*(구간 바로 뒤에 복제).
   단축키: Ctrl+A, Ctrl+C, Ctrl+V, Ctrl+D, Delete, Insert, Esc.
@@ -208,9 +214,10 @@ JUCE는 `../LoopbackMixer/JUCE`가 있으면 그것을 쓰고, 없으면 configu
 
 > 이전 이름은 MidiPulse다. 플러그인 ID는 그대로 유지했으므로 MidiPulse로 저장한 Live 세트도 그대로 열린다.
 
-- `build/AbleChordTest_artefacts/Release/AbleChordTest.exe`: 타이밍 엔진 오프라인 테스트(81개)
+- `build/AbleChordTest_artefacts/Release/AbleChordTest.exe`: 타이밍 엔진 오프라인 테스트(87개)
 - `build/AbleChordShot_artefacts/Release/AbleChordShot.exe out.png [rel] [lp] [drum]`: UI 스냅샷 렌더.
   `AbleChordShot.exe x bus`: 인스턴스 3개로 전역 트랙 통합 점검.
   `AbleChordShot.exe x drag`: 레이어 목록의 홀드 후 드래그 점검.
   `AbleChordShot.exe x multirt`: 실제 프로세서로 Multi 모드를 돌려 오디오 스레드 할당 점검.
-  `AbleChordShot.exe x gifdump in.gif outDir`: 디코딩한 GIF 프레임을 PNG로 저장
+  `AbleChordShot.exe x gifdump in.gif outDir`: 디코딩한 GIF 프레임을 PNG로 저장.
+  `AbleChordShot.exe x macroswitch`: 매크로 프리셋 전환 직전에 누른 키로 패턴이 바로 시작되는지 점검

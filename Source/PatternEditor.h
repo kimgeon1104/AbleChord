@@ -539,6 +539,20 @@ public:
 
     void setStepInfo (const juce::String& s) { info.setText (s, juce::dontSendNotification); }
 
+    // The play-mode box only applies when the main Mode is Hold (or Release without latch/fire-on-release).
+    void setTriggerState (bool playModeApplies, const juce::String& why)
+    {
+        modeBox.setEnabled (playModeApplies);
+        loop.setEnabled (playModeApplies);
+        modeBox.setTooltip (playModeApplies ? juce::String() : why);
+        loop.setTooltip (playModeApplies ? juce::String() : why);
+        if (messageHold == 0) // the bottom line explains which rule drives the pattern
+        {
+            hint.setText (playModeApplies ? defaultHint : why, juce::dontSendNotification);
+            hint.setColour (juce::Label::textColourId, playModeApplies ? dim : juce::Colour (0xffffa53d));
+        }
+    }
+
     void resized() override
     {
         auto r = getLocalBounds();
@@ -557,7 +571,6 @@ public:
         gifBtn.setBounds (top.removeFromLeft (80).reduced (0, 1));
         top.removeFromLeft (3);
         delBtn.setBounds (top.removeFromLeft (84).reduced (0, 1));
-        info.setBounds (top);
 
         hint.setBounds (r.removeFromBottom (16));
         r.removeFromTop (4);
@@ -571,6 +584,7 @@ public:
             t.removeFromLeft (6);
             for (auto* b : { &fillBtn, &clrBtn, &insBtn, &delStepsBtn, &copyBtn, &pasteBtn, &dupBtn })
                 b->setBounds (t.removeFromLeft (b == &delStepsBtn || b == &insBtn ? 66 : b == &dupBtn ? 74 : 50).reduced (1, 1));
+            info.setBounds (t.withTrimmedLeft (6)); // step length at the end of the tools row
         }
         r.removeFromTop (4);
         auto rulerRow = r.removeFromTop (pe::kRulerH);

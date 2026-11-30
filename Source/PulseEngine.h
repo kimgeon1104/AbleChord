@@ -105,6 +105,13 @@ public:
                       : sampleRate / juce::jlimit (0.01, 1000.0, s.rateHz);
     }
 
+    // Feed an input event outside the normal block loop (used to hand held keys over when
+    // switching back from Multi). Anything it triggers is written at `pos`.
+    void inject (const juce::MidiMessage& m, const Settings& s, const HostTime& t, juce::MidiBuffer& out, int pos)
+    {
+        handleInput (m, pos, s, stepSamplesFor (s, t, sr), out);
+    }
+
     // Note-offs for everything sounding, then reset (used when switching to Multi).
     void flushInto (juce::MidiBuffer& out, int pos)
     {

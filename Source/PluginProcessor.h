@@ -105,6 +105,14 @@ private:
     pt::PatternPlayer player;
     bool curMulti = false;
 
+    // Input keys as seen by the processor, so a switch between the plain engine and Multi
+    // (e.g. a macro preset change arriving with the key press) can hand them over.
+    std::array<juce::uint8, 128> inputHeld {}; // velocity, 0 = up
+    int lastOnNote = -1, lastOnVel = 0;
+    double samplesSinceOn = 1e12;
+    void handOverInput (bool toMulti, const mp::Settings&, const mp::HostTime&, const pt::Compiled*);
+    void trackInput (const juce::MidiBuffer&, int numSamples);
+
     pt::Pattern pattern;
     std::atomic<const pt::Compiled*> patternLive { nullptr };
     std::vector<std::shared_ptr<const pt::Compiled>> patternRetired; // keeps recent snapshots alive

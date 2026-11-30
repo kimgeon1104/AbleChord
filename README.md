@@ -125,6 +125,12 @@ Tick **Multi** in the KEYS toolbar to play a pattern instead of the plain trigge
 - **Play modes**: *Hold* plays while a key is held and stops when it is released; *Trigger Mono* plays to the end once even if the key
   is released (a new press restarts it); *Trigger Poly* starts an independent run for every press. *Loop while held* starts over at the
   end while the key is still held; without it the pattern stops after one pass.
+- **Trigger panel in Multi**: the play mode above applies when Mode is *Hold*. *Always* loops the pattern without any input
+  (Absolute: always the same keys; Relative: shifted from the last input, C2 before any). *Release + Latch*: a press (re)starts
+  it and it keeps looping after release until the next press. *Fire on Release*: releasing plays it once; with Latch it loops from
+  release until the next press. The bottom line of the pattern panel says which rule is active.
+- Switching between the plain engine and Multi (or between presets with different trigger rules, e.g. by a macro) hands
+  over the keys already held, and a tap from the last 100 ms, so the pattern starts without a second press.
 - **Range tools**: drag on the ruler (or *All*) to select steps, then on the selected layer or all layers: *Fill*, *Clear*,
   *Insert* (empty steps; with all layers the pattern grows), *Delete* (removes steps), *Copy*, *Paste* (at the range start),
   *Duplicate* (right after the range). Keys: Ctrl+A, Ctrl+C, Ctrl+V, Ctrl+D, Delete, Insert, Esc.
@@ -211,11 +217,12 @@ Requires Visual Studio 2022 Build Tools, CMake and Ninja.
 JUCE is taken from `../LoopbackMixer/JUCE` if it exists, otherwise JUCE 8.0.4 is downloaded at configure time.
 Pass `-DJUCE_DIR=<path>` to use another JUCE checkout.
 
-- `build/AbleChordTest_artefacts/Release/AbleChordTest.exe`: offline tests of the timing engine (81 tests)
+- `build/AbleChordTest_artefacts/Release/AbleChordTest.exe`: offline tests of the timing engine (87 tests)
 - `build/AbleChordShot_artefacts/Release/AbleChordShot.exe out.png [rel] [lp] [drum]`: renders the editor to a PNG;
   `AbleChordShot.exe x bus` runs three instances against one global track as an integration check;
   `AbleChordShot.exe x drag` checks hold-and-drag reordering in the layer list;
   `AbleChordShot.exe x multirt` runs Multi mode in a real processor and checks for audio-thread allocations;
-  `AbleChordShot.exe x gifdump in.gif outDir` writes every decoded GIF frame as PNG
+  `AbleChordShot.exe x gifdump in.gif outDir` writes every decoded GIF frame as PNG;
+  `AbleChordShot.exe x macroswitch` checks that a key pressed just before a macro preset switch starts the pattern
 
 > The plugin used to be called MidiPulse. Its plugin ID is unchanged, so Live Sets saved with MidiPulse still open.

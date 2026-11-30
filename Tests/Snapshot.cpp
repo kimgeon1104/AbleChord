@@ -78,6 +78,49 @@ int main (int argc, char** argv)
         return frames.empty() ? 1 : 0;
     }
 
+    // macroswitch: a key press arriving one block before the macro selects a Multi preset must
+    // start the pattern without a second press (plain -> Multi, and Multi Always -> Multi Trigger).
+    if (args.contains ("macroswitch"))
+    {
+        auto runCase = [] (bool fromMulti, bool tap) {
+            AbleChordProcessor m;
+            m.prepareToPlay (48000.0, 512);
+            auto set = [&] (const char* id, float v) { auto* prm = m.apvts.getParameter (id); prm->setValueNotifyingHost (prm->convertTo0to1 (v)); };
+            set ("sync", 0); set ("rateHz", 20);
+            // preset at macro 1/0/0/0: Multi, Hold mode, Trigger Mono pattern with one block on key 70
+            pt::Pattern pat; pat.length = 8; pat.mode = pt::PlayMode::TriggerMono;
+            pt::Layer l; l.keyVel[70] = 77; l.fill (0, 7, l.newId()); pat.layers = { l };
+            set ("multi", 1); set ("mode", 0);
+            m.setPattern (pat);
+            set ("macro1", 1);
+            m.storePreset();
+            // starting point at macro 0: plain engine, or Multi in Always mode with an empty-ish pattern
+            set ("macro1", 0);
+            pt::Pattern other; other.length = 4; pt::Layer o; o.keyVel[10] = 5; other.layers = { o };
+            m.setPattern (other);
+            set ("multi", fromMulti ? 1.0f : 0.0f);
+            set ("mode", fromMulti ? 2.0f : 0.0f);
+            juce::AudioBuffer<float> audio (2, 512);
+            int on70 = 0;
+            for (int blk = 0; blk < 20; ++blk)
+            {
+                juce::MidiBuffer buf;
+                buf.ensureSize (2048);
+                if (blk == 2) buf.addEvent (juce::MidiMessage::noteOn (1, 50, (juce::uint8) 100), 100);
+                if (blk == 2 && tap) buf.addEvent (juce::MidiMessage::noteOff (1, 50), 300);
+                if (blk == 3) set ("macro1", 1); // the macro lands one block later
+                m.processBlock (audio, buf);
+                for (const auto e : buf) on70 += e.getMessage().isNoteOn() && e.getMessage().getNoteNumber() == 70;
+            }
+            return on70;
+        };
+        const int a = runCase (false, false), b = runCase (true, false), c = runCase (false, true);
+        const bool ok = a > 0 && b > 0 && c > 0;
+        std::printf ("[%s] macro switch: pattern starts without a second press (plain->Multi held %d, Always->Trigger %d, plain->Multi tap %d)\n",
+                     ok ? "PASS" : "FAIL", a, b, c);
+        return ok ? 0 : 1;
+    }
+
     if (args.contains ("multirt"))
     {
         // Real processor in Multi mode: pattern notes come out, no allocation after warm-up.
@@ -226,6 +269,11 @@ int main (int argc, char** argv)
         auto* prm = p.apvts.getParameter ("multi");
         prm->setValueNotifyingHost (1.0f);
     }
+
+    for (auto& a : args) // param:<id>=<value>
+        if (a.startsWith ("param:"))
+            if (auto* prm = p.apvts.getParameter (a.fromFirstOccurrenceOf (":", false, false).upToFirstOccurrenceOf ("=", false, false)))
+                prm->setValueNotifyingHost (prm->convertTo0to1 (a.fromFirstOccurrenceOf ("=", false, false).getFloatValue()));
 
     std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
     if (args.contains ("multi"))
