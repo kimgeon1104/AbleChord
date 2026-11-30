@@ -4,7 +4,7 @@ namespace
 {
 const juce::Colour kBg { 0xff1e2126 }, kPanel { 0xff2a2e35 }, kAccent { 0xffffa53d }, kText { 0xffd8dce2 },
     kDim { 0xff7d848f };
-constexpr int kMainW = 900, kSideW = 210, kW = kMainW + kSideW, kH = 794;
+constexpr int kMainW = 900, kSideW = 270, kW = kMainW + kSideW, kH = 794;
 constexpr int kAreaH = 284; // keyboard / grid area height
 constexpr int kMacroTop = 284;
 constexpr int kMacroH = 136;
@@ -64,7 +64,7 @@ AbleChordEditor::AbleChordEditor (AbleChordProcessor& p) : AudioProcessorEditor 
     nameLbl.setText ("Name", juce::dontSendNotification);
     regLbl.setText ("Register", juce::dontSendNotification);
     outLbl.setText ("Output", juce::dontSendNotification);
-    outTrackLbl.setText ("Track", juce::dontSendNotification);
+    outTrackLbl.setText ("Out track", juce::dontSendNotification);
     for (auto* l : { &nameLbl, &regLbl, &outLbl, &outTrackLbl })
     {
         l->setColour (juce::Label::textColourId, kDim);
@@ -360,9 +360,9 @@ void AbleChordEditor::refreshTracks()
     const int reg = (int) proc.apvts.getRawParameterValue ("regTrack")->load();
     const bool global = proc.apvts.getRawParameterValue ("outMode")->load() > 0.5f;
     const int out = (int) proc.apvts.getRawParameterValue ("outTrack")->load();
-    regInfo.setText (reg > 0 ? "Track " + juce::String (reg) + ": " + bus.describe (reg) : juce::String ("Not registered: notes stay local"),
+    regInfo.setText (reg > 0 ? "Publishes its notes to Track " + juce::String (reg) : juce::String ("Not registered: notes stay local"),
                      juce::dontSendNotification);
-    outInfo.setText (global ? "Outputs Track " + juce::String (out) + " merged (1 block late): " + bus.describe (out)
+    outInfo.setText (global ? "Outputs Track " + juce::String (out) + " merged (1 block late)"
                             : juce::String ("Outputs this plugin's own notes"),
                      juce::dontSendNotification);
     outTrackBox.setEnabled (global);
@@ -435,16 +435,20 @@ void AbleChordEditor::paint (juce::Graphics& g)
     g.fillRoundedRectangle (10.0f, 164.0f, kMainW - 20.0f, 112.0f, 6.0f);
     g.fillRoundedRectangle (10.0f, (float) kMacroTop, kMainW - 20.0f, (float) kMacroH, 6.0f);
     g.fillRoundedRectangle (10.0f, (float) kKeysTop, kMainW - 20.0f, (float) (kH - kKeysTop - 10), 6.0f);
-    g.fillRoundedRectangle ((float) kMainW - 2.0f, 44.0f, (float) kSideW - 8.0f, (float) (kH - 54), 6.0f); // layer sidebar
+    g.fillRoundedRectangle ((float) kMainW - 2.0f, 44.0f, (float) kSideW - 8.0f, (float) (kH - 54), 6.0f); // global track + layers sidebar
+    g.setColour (kDim);
+    g.setFont (juce::FontOptions (11.0f));
+    g.drawText ("GLOBAL TRACK", kMainW + 8, 48, 200, 14, juce::Justification::centredLeft);
+    g.setColour (kBg);
+    g.drawHorizontalLine (228, (float) kMainW + 6, (float) kW - 16);
+    g.setColour (kPanel);
 
     g.setColour (kDim);
     g.setFont (juce::FontOptions (11.0f));
     g.drawText ("TRIGGER", 20, 46, 100, 14, juce::Justification::centredLeft);
     g.drawText ("CLOCK", 20, 166, 100, 14, juce::Justification::centredLeft);
     g.drawText ("MACROS  (4 values = preset address)", 20, kMacroTop + 2, 300, 14, juce::Justification::centredLeft);
-    g.drawText ("GLOBAL TRACK", 470, kMacroTop + 2, 200, 14, juce::Justification::centredLeft);
     g.setColour (kBg);
-    g.drawVerticalLine (460, (float) kMacroTop + 6, (float) (kMacroTop + kMacroH - 6));
     g.setColour (kDim);
     g.drawText ("KEYS   click: select / focus   right-click: remove   0-9 + Enter or Up/Down: velocity of focused key",
                 20, kKeysTop + 2, kMainW - 40, 14, juce::Justification::centredLeft);
@@ -492,18 +496,6 @@ void AbleChordEditor::resized()
     presetBox.setBounds (272, y + 36, 168, 24);
     presetInfo.setBounds (20, y + 90, 430, 18);
 
-    // --- Global track
-    nameLbl.setBounds (470, y, 60, 24);
-    nameEdit.setBounds (530, y, 200, 24);
-    regLbl.setBounds (470, y + 28, 60, 24);
-    regTrackBox.setBounds (530, y + 28, 110, 24);
-    outLbl.setBounds (470, y + 56, 60, 24);
-    outModeBox.setBounds (530, y + 56, 110, 24);
-    outTrackLbl.setBounds (650, y + 56, 46, 24);
-    outTrackBox.setBounds (696, y + 56, 110, 24);
-    regInfo.setBounds (470, y + 82, 410, 16);
-    outInfo.setBounds (470, y + 98, 410, 16);
-
     // --- Keys
     y = kKeysTop + 20;
     viewBox.setBounds (20, y, 110, 24);
@@ -521,9 +513,20 @@ void AbleChordEditor::resized()
     modeHint.setBounds (kMainW / 2, area.getBottom() + 2, kMainW / 2 - 20, 18);
 
     // --- Layer sidebar
-    const int sx = kMainW + 8, sw = kSideW - 28;
-    layersTitle.setBounds (sx - 2, 48, sw, 16);
-    layersHint.setBounds (sx - 2, 66, sw, 44);
-    layersView.setBounds (sx, 116, sw + 4, kH - 116 - 18);
+    const int sx = kMainW + 8, sw = kSideW - 28, lw = 58, cx = sx + lw, cw = sw - lw;
+    nameLbl.setBounds (sx - 2, 68, lw, 24);
+    nameEdit.setBounds (cx, 68, cw, 24);
+    regLbl.setBounds (sx - 2, 98, lw, 24);
+    regTrackBox.setBounds (cx, 98, cw, 24);
+    outLbl.setBounds (sx - 2, 128, lw, 24);
+    outModeBox.setBounds (cx, 128, cw, 24);
+    outTrackLbl.setBounds (sx - 2, 158, lw, 24);
+    outTrackBox.setBounds (cx, 158, cw, 24);
+    regInfo.setBounds (sx - 2, 188, sw, 16);
+    outInfo.setBounds (sx - 2, 204, sw, 16);
+
+    layersTitle.setBounds (sx - 2, 236, sw, 16);
+    layersHint.setBounds (sx - 2, 254, sw, 40);
+    layersView.setBounds (sx, 300, sw + 4, kH - 300 - 18);
     layers.setSize (layersView.getMaximumVisibleWidth(), juce::jmax (layersView.getHeight(), layers.getHeight()));
 }

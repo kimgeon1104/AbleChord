@@ -120,11 +120,11 @@ AbleChord has 128 **global tracks** shared by every AbleChord in the Live Set (t
 |---|---|
 | Name | This plugin's name, shown in track listings. |
 | Register | Publishes this plugin's notes to a global track (Off = not registered). |
-| Layer | Priority on that track (higher wins). Set it in the **Layers** sidebar; it is also a host parameter (1-64). |
+| Layer | Priority on that track (higher wins). Set it in the **Layers** list; it is also a host parameter (1-64). |
 | Output: Local | Outputs this plugin's own notes (default). |
 | Output: Global + Track | Outputs the merged notes of the chosen global track instead of its own. |
 
-**Layers sidebar** (right side of the window): one card per plugin on this plugin's registered track
+The **sidebar on the right** holds these controls and, below them, the **Layers** list: one card per plugin on this plugin's registered track
 (or, if it isn't registered, the track it outputs), top card = highest layer, this plugin outlined.
 Press and hold a card for about a quarter second until it lifts, then drag it to a new position; every plugin on the
 track gets its new layer. A plugin that registers to a track from its own UI goes to the top.
