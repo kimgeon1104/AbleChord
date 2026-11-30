@@ -151,8 +151,20 @@ AbleChordEditor::AbleChordEditor (AbleChordProcessor& p) : AudioProcessorEditor 
     viewBox.addItemList ({ "Keyboard", "Launchpad" }, 1);
     viewBox.onChange = [this] { setView (viewBox.getSelectedItemIndex()); };
     addAndMakeVisible (viewBox);
-    layoutBox.addItemList ({ "Session / Programmer (11-89)", "User 1 drum (36-107)", "User 2 (11-89)" }, 1);
-    layoutBox.onChange = [this] { setLpLayout (layoutBox.getSelectedItemIndex()); };
+    {
+        juce::String lastModel;
+        const auto& layouts = ac::launchpadLayouts();
+        for (int i = 0; i < (int) layouts.size(); ++i)
+        {
+            if (layouts[(size_t) i].model != lastModel)
+            {
+                lastModel = layouts[(size_t) i].model;
+                layoutBox.addSectionHeading (lastModel);
+            }
+            layoutBox.addItem (layouts[(size_t) i].model.replace ("Launchpad ", "") + "  -  " + layouts[(size_t) i].name, i + 1);
+        }
+    }
+    layoutBox.onChange = [this] { setLpLayout (layoutBox.getSelectedId() - 1); };
     addChildComponent (layoutBox);
 
     focusLbl.setJustificationType (juce::Justification::centredRight);
@@ -305,10 +317,14 @@ void AbleChordEditor::setView (int view)
 
 void AbleChordEditor::setLpLayout (int layout)
 {
-    layout = juce::jlimit (0, 2, layout);
+    layout = juce::jlimit (0, (int) ac::launchpadLayouts().size() - 1, layout);
     proc.apvts.state.setProperty ("lpLayout", layout, nullptr);
-    layoutBox.setSelectedItemIndex (layout, juce::dontSendNotification);
-    grid.setLayout ((LaunchpadGrid::Layout) layout);
+    layoutBox.setSelectedId (layout + 1, juce::dontSendNotification);
+    grid.setLayout (layout);
+    colours.setPalette (grid.layout().palette);
+    colourFocus = -2; // re-show the focused pad in the new palette
+    keysChanged();
+    updateKeyInfo();
 }
 
 void AbleChordEditor::applyVelEdit()
@@ -518,11 +534,11 @@ void AbleChordEditor::resized()
     // --- Keys
     y = kKeysTop + 20;
     viewBox.setBounds (20, y, 110, 24);
-    layoutBox.setBounds (138, y, 210, 24);
-    defaultVelLbl.setBounds (356, y, 56, 24);
-    defaultVel.setBounds (412, y, 96, 24);
-    clearBtn.setBounds (516, y, 56, 24);
-    focusLbl.setBounds (580, y, 240, 24);
+    layoutBox.setBounds (138, y, 290, 24);
+    defaultVelLbl.setBounds (434, y, 56, 24);
+    defaultVel.setBounds (490, y, 80, 24);
+    clearBtn.setBounds (576, y, 52, 24);
+    focusLbl.setBounds (632, y, 188, 24);
     velEdit.setBounds (824, y, 56, 24);
 
     const juce::Rectangle<int> area (20, y + 30, kMainW - 40, kAreaH);

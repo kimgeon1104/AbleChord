@@ -19,7 +19,7 @@ private:
     void updateEnablement();
     void updateKeyInfo();
     void setView (int view);       // 0 = keyboard, 1 = Launchpad
-    void setLpLayout (int layout); // LaunchpadGrid::Layout
+    void setLpLayout (int layout); // index into ac::launchpadLayouts()
     void applyVelEdit();
     void keysChanged();
     void refreshPresets();

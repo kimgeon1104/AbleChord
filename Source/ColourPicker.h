@@ -2,7 +2,7 @@
 // Photoshop-style colour picker for the Launchpad view: hue ring + saturation/brightness
 // triangle, H/S/B readout, and the 128-colour Launchpad palette. A picked colour is mapped to
 // the nearest palette index, which is the note velocity that lights a pad in that colour.
-#include "LaunchpadPalette.h"
+#include "LaunchpadLayouts.h"
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <functional>
 
@@ -170,19 +170,28 @@ public:
 
     ColourPanel()
     {
-        wheel.onChange = [this] { picked = wheel.getColour(); setIndex (ac::nearestPaletteIndex (picked), true); };
+        wheel.onChange = [this] { picked = wheel.getColour(); setIndex (ac::nearestVelocity (kind, picked), true); };
         addAndMakeVisible (wheel);
         applyAll.onClick = [this] { if (onApplyAll) onApplyAll (index); };
         addAndMakeVisible (applyAll);
     }
 
+    // Old Launchpads use a red/green velocity code instead of the 128-colour palette.
+    void setPalette (ac::PaletteKind k)
+    {
+        if (k == kind) return;
+        kind = k;
+        resized();
+        repaint();
+    }
+
     // Show a pad's current velocity without applying anything.
     void showIndex (int idx)
     {
-        if (idx < 1 || idx > 127) { enabled = false; repaint(); return; }
+        if (idx < 1 || idx > 127 || ac::isOffVelocity (kind, idx)) { enabled = false; repaint(); return; }
         enabled = true;
         setIndex (idx, false);
-        picked = ac::paletteColour (idx);
+        picked = ac::velocityColour (kind, idx);
         float h, s, b;
         picked.getHSB (h, s, b);
         wheel.setHSB (h, s, b);
@@ -198,10 +207,12 @@ public:
         auto right = r.withTrimmedLeft (14);
         info = right.removeFromTop (100);
         right.removeFromTop (4);
-        const int sw = juce::jmin (15, right.getWidth() / 16);
-        paletteArea = right.removeFromTop (sw * 8).withWidth (sw * 16);
+        const int cols = ac::paletteColumns (kind);
+        const int rowsN = ((int) ac::paletteEntries (kind).size() + cols - 1) / cols;
+        const int sw = kind == ac::PaletteKind::RedGreen ? 26 : juce::jmin (15, right.getWidth() / cols);
+        paletteArea = right.removeFromTop (sw * rowsN).withWidth (sw * cols);
         right.removeFromTop (8);
-        applyAll.setBounds (right.removeFromTop (24).withWidth (paletteArea.getWidth()));
+        applyAll.setBounds (right.removeFromTop (24).withWidth (juce::jmax (200, paletteArea.getWidth())));
     }
 
     void paint (juce::Graphics& g) override
@@ -216,7 +227,7 @@ public:
         g.setFont (juce::FontOptions (12.0f));
         g.drawText ("nearest", row.removeFromLeft (56), juce::Justification::centred);
         auto sw2 = row.removeFromLeft (52).toFloat();
-        g.setColour (ac::paletteColour (index));
+        g.setColour (ac::velocityColour (kind, index));
         g.fillRoundedRectangle (sw2, 4.0f);
         g.setColour (juce::Colours::white.withAlpha (0.25f));
         g.drawRoundedRectangle (sw2, 4.0f, 1.0f);
@@ -226,8 +237,10 @@ public:
         r.removeFromTop (4);
         g.setColour (text);
         g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
-        g.drawText ("Palette #" + juce::String (index) + "  (velocity " + juce::String (index) + ")", r.removeFromTop (20),
-                    juce::Justification::centredLeft);
+        g.drawText (kind == ac::PaletteKind::RedGreen
+                        ? "Red " + juce::String (index & 3) + "  Green " + juce::String ((index >> 4) & 3) + "  (velocity " + juce::String (index) + ")"
+                        : "Palette #" + juce::String (index) + "  (velocity " + juce::String (index) + ")",
+                    r.removeFromTop (20), juce::Justification::centredLeft);
         g.setColour (dim);
         g.setFont (juce::FontOptions (12.0f));
         g.drawText ("H " + juce::String (juce::roundToInt (h * 360.0f)) + "   S " + juce::String (juce::roundToInt (s * 100.0f))
@@ -236,14 +249,16 @@ public:
         g.drawText (enabled ? "Picks apply to the focused pad" : "Select a pad first", r.removeFromTop (18),
                     juce::Justification::centredLeft);
 
-        // palette swatches, 16 x 8
-        const int sw = paletteArea.getWidth() / 16;
-        for (int i = 0; i < 128; ++i)
+        // palette swatches
+        const auto& entries = ac::paletteEntries (kind);
+        const int cols = ac::paletteColumns (kind);
+        const int sw = paletteArea.getWidth() / cols;
+        for (int i = 0; i < (int) entries.size(); ++i)
         {
-            auto cell = juce::Rectangle<int> (paletteArea.getX() + (i % 16) * sw, paletteArea.getY() + (i / 16) * sw, sw, sw).reduced (1);
-            g.setColour (ac::paletteColour (i));
+            auto cell = juce::Rectangle<int> (paletteArea.getX() + (i % cols) * sw, paletteArea.getY() + (i / cols) * sw, sw, sw).reduced (1);
+            g.setColour (ac::velocityColour (kind, entries[(size_t) i]));
             g.fillRect (cell);
-            if (i == index)
+            if (entries[(size_t) i] == index)
             {
                 g.setColour (juce::Colours::white);
                 g.drawRect (cell.expanded (1), 2);
@@ -258,10 +273,14 @@ private:
     void pickSwatch (juce::Point<int> p)
     {
         if (! paletteArea.contains (p)) return;
-        const int sw = paletteArea.getWidth() / 16;
-        const int i = ((p.y - paletteArea.getY()) / sw) * 16 + (p.x - paletteArea.getX()) / sw;
-        if (i < 1 || i > 127 || i == index) return; // 0 = off, not a colour
-        picked = ac::paletteColour (i);
+        const auto& entries = ac::paletteEntries (kind);
+        const int cols = ac::paletteColumns (kind);
+        const int sw = paletteArea.getWidth() / cols;
+        const int cell = ((p.y - paletteArea.getY()) / sw) * cols + (p.x - paletteArea.getX()) / sw;
+        if (cell < 0 || cell >= (int) entries.size()) return;
+        const int i = entries[(size_t) cell];
+        if (ac::isOffVelocity (kind, i) || i == index) return; // "off" is not a colour
+        picked = ac::velocityColour (kind, i);
         float h, s, b;
         picked.getHSB (h, s, b);
         wheel.setHSB (h, s, b);
@@ -282,4 +301,5 @@ private:
     juce::Colour picked { juce::Colours::red };
     int index = 5;
     bool enabled = false;
+    ac::PaletteKind kind = ac::PaletteKind::Novation128;
 };

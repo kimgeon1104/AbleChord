@@ -72,15 +72,28 @@ Choose the view at the top left of the KEYS panel: **Keyboard** or **Launchpad**
 **Keyboard view**: C-2 (0) to G8 (127), scrolls horizontally. Hovering shows the note name, number, interval and velocity.
 In Relative mode the blue bar marks the C2 reference and the green dot marks the last input note.
 
-**Launchpad view**: pads show their note number and, when selected, their velocity (brightness follows velocity).
-| Layout | Notes |
-|---|---|
-| Session / Programmer (11-89) | `note = 10 x row + column`, row 1 at the bottom. The round pads on the right are the scene buttons (19, 29 ... 89). |
-| User 1 drum (36-107) | Left half 36-67 and right half 68-99, four notes per row counting upward; the round buttons on the right are 100-107 from the bottom. Check it against your device with a MIDI monitor (bottom-left pad = 36, C1); the side-button numbers are not confirmed. Ableton's MK2 guide lists User 1 on channel 6. |
-| User 2 (11-89) | Same note numbers as Session (per Novation's MK2 Programmer's Reference). Ableton's MK2 guide lists User 2 on channel 14. |
+**Launchpad view**: pick the model and layout at the top of the KEYS panel. Pads show their note number and,
+when selected, their velocity, drawn in the colour that velocity lights on the device.
+Mode/channel details come from Novation's programmer's reference for each model.
 
-On a Launchpad, velocity is the colour index, and the channel chooses the lighting behaviour
-(see the device's Programmer's Reference). Use **Absolute** pitch mode with the Launchpad view, because Relative mode shifts every note.
+| Model | Layout | Notes |
+|---|---|---|
+| MK2 | Session / Programmer (11-89) | `note = 10 x row + column`, row 1 at the bottom; right column 19-89. Ch1 static, ch2 flash, ch3 pulse. Top row is CC 104-111 (not shown). |
+| MK2 | User 1 drum (36-107) | Left half 36-67, right half 68-99, four per row upward; right column 100 (top) to 107 (bottom). Channel 6/7/8 (set in the bootloader). |
+| MK2 | User 2 (11-89) | Same numbers as Session; channel 14/15/16. |
+| X / Mini MK3 | Programmer mode (11-99) | Grid 11-88, right column 19-89, top row 91-98, logo 99. Every LED accepts notes. Ch1 static, ch2 flash, ch3 pulse. |
+| X / Mini MK3 | Custom Mode 3 drum (36-99) | Factory Custom Mode 3: drum numbering 36-67 / 68-99. |
+| Pro MK3 | Programmer mode (1-108) | Grid 11-88, left 10-80, right 19-89, top 90-98, logo 99, bottom rows 101-108 and 1-8. All buttons accept notes. Ch1 static, ch2 flash, ch3 pulse. |
+| Pro (2015) | Programmer layout (1-98) | Grid 11-88 plus the 10x10 ring of round buttons. The round buttons are CC on this model and may not light from notes; flash/pulse need SysEx. |
+| S / Mini MK1-2 / original | X-Y layout (0-120) | `note = 16 x row + column`, row 0 at the **top**; scene buttons x8. Colours use `velocity = 16 x green + red + 12` (red/green 0-3). Top row is CC 104-111. |
+| S / Mini MK1-2 / original | Drum rack layout (36-107) | Same numbering as MK2 User 1, red/green colours. |
+
+**Colour picker** (Launchpad view): a hue ring with a saturation/brightness triangle and the device palette.
+A picked colour is mapped to the nearest colour the device can show; that velocity is applied to the focused pad,
+or to every selected pad with *Apply to all selected pads*. The 128-colour palette RGB values come from QLC+'s
+APC mini mk2 table (Apache-2.0), which the MK2 shares; they approximate the LEDs.
+
+Use **Absolute** pitch mode with the Launchpad view, because Relative mode shifts every note.
 
 The key selection and the chosen view are saved with presets and Live Sets, but the selection is not a host parameter, so it can't be automated.
 
@@ -157,7 +170,7 @@ Requires Visual Studio 2022 Build Tools, CMake and Ninja.
 JUCE is taken from `../LoopbackMixer/JUCE` if it exists, otherwise JUCE 8.0.4 is downloaded at configure time.
 Pass `-DJUCE_DIR=<path>` to use another JUCE checkout.
 
-- `build/AbleChordTest_artefacts/Release/AbleChordTest.exe`: offline tests of the timing engine (38 tests)
+- `build/AbleChordTest_artefacts/Release/AbleChordTest.exe`: offline tests of the timing engine (48 tests)
 - `build/AbleChordShot_artefacts/Release/AbleChordShot.exe out.png [rel] [lp] [drum]`: renders the editor to a PNG;
   `AbleChordShot.exe x bus` runs three instances against one global track as an integration check;
   `AbleChordShot.exe x drag` checks hold-and-drag reordering in the layer list

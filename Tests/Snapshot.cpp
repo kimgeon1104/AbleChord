@@ -117,12 +117,15 @@ int main (int argc, char** argv)
     AbleChordProcessor p;
     p.apvts.getParameter ("pitchMode")->setValueNotifyingHost (args.contains ("rel") ? 1.0f : 0.0f);
     p.apvts.state.setProperty ("keysView", args.contains ("lp") ? 1 : 0, nullptr);
-    p.apvts.state.setProperty ("lpLayout", args.contains ("drum") ? 1 : args.contains ("user2") ? 2 : 0, nullptr);
+    int lpLayout = args.contains ("drum") ? 1 : args.contains ("user2") ? 2 : 0;
+    for (auto& a : args) if (a.startsWith ("layout=")) lpLayout = a.fromFirstOccurrenceOf ("=", false, false).getIntValue();
+    p.apvts.state.setProperty ("lpLayout", lpLayout, nullptr);
     if (args.contains ("lp"))
     {
         p.clearKeys();
         if (args.contains ("drum")) { p.setKeyVel (36, 5); p.setKeyVel (41, 21); p.setKeyVel (70, 45); p.setKeyVel (99, 127); p.setKeyVel (103, 60); }
-        else { p.setKeyVel (11, 5); p.setKeyVel (22, 21); p.setKeyVel (33, 45); p.setKeyVel (44, 127); p.setKeyVel (89, 60); }
+        else if (lpLayout >= 7) { p.setKeyVel (0, 15); p.setKeyVel (17, 63); p.setKeyVel (34, 60); p.setKeyVel (119, 47); p.setKeyVel (120, 31); }
+        else { p.setKeyVel (11, 5); p.setKeyVel (22, 21); p.setKeyVel (33, 45); p.setKeyVel (44, 127); p.setKeyVel (89, 60); p.setKeyVel (91, 9); p.setKeyVel (1, 13); }
     }
     else
     {

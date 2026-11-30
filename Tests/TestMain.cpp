@@ -2,6 +2,7 @@
 #include "PulseEngine.h"
 #include "KeyModel.h"
 #include "LaunchpadGrid.h"
+#include "LaunchpadLayouts.h"
 #include "TrackBus.h"
 #include "MacroPresets.h"
 #include "LaunchpadPalette.h"
@@ -189,21 +190,27 @@ int main()
         m.handleKey (KP (KP::deleteKey));
         check (vel[55] == 0 && m.focused == 52, "KeyModel: Delete removes key, focus moves to neighbour");
     }
-    // 11) Launchpad layouts
+    // 11) Launchpad layouts (note at col, row-from-top)
     {
-        using L = LaunchpadGrid::Layout;
-        check (LaunchpadGrid::noteFor (L::Session, 0, 0) == 11 && LaunchpadGrid::noteFor (L::Session, 7, 7) == 88
-                   && LaunchpadGrid::noteFor (L::Session, 8, 3) == 49,
-               "Launchpad Session: 11 bottom-left, 88 top-right, scene x9");
-        check (LaunchpadGrid::noteFor (L::Drum, 0, 0) == 36 && LaunchpadGrid::noteFor (L::Drum, 3, 7) == 67
-                   && LaunchpadGrid::noteFor (L::Drum, 4, 0) == 68 && LaunchpadGrid::noteFor (L::Drum, 7, 7) == 99,
-               "Launchpad User 1: 36..67 left half, 68..99 right half");
-        check (LaunchpadGrid::noteFor (L::Drum, 8, 0) == 100 && LaunchpadGrid::noteFor (L::Drum, 8, 7) == 107,
-               "Launchpad User 1: side column 100..107 from the bottom");
-        check (LaunchpadGrid::noteFor (L::User2, 0, 0) == 11 && LaunchpadGrid::noteFor (L::User2, 8, 7) == 89,
-               "Launchpad User 2: same numbers as Session");
+        auto n = [] (int id, int col, int rt) { return ac::launchpadLayout (id).at (col, rt).note; };
+        check (n (0, 0, 7) == 11 && n (0, 7, 0) == 88 && n (0, 8, 4) == 49 && n (2, 0, 7) == 11,
+               "MK2 Session / User 2: 11 bottom-left, 88 top-right, scene x9");
+        check (n (1, 0, 7) == 36 && n (1, 0, 6) == 40 && n (1, 3, 0) == 67 && n (1, 4, 7) == 68 && n (1, 7, 0) == 99,
+               "MK2 User 1: 36 bottom-left, 40 above it, halves 36-67 / 68-99");
+        check (n (1, 8, 0) == 100 && n (1, 8, 7) == 107, "MK2 User 1: side buttons 100 top .. 107 bottom");
+        check (n (3, 0, 0) == 91 && n (3, 8, 0) == 99 && n (3, 0, 8) == 11 && n (3, 8, 1) == 89,
+               "X / Mini MK3 Programmer: top row 91-98, logo 99, grid 11-88, side 19-89");
+        check (n (5, 0, 0) == 90 && n (5, 0, 8) == 10 && n (5, 9, 1) == 89 && n (5, 1, 9) == 101 && n (5, 8, 10) == 8,
+               "Pro MK3 Programmer: shift 90, left 10-80, right 19-89, bottom rows 101-108 and 1-8");
+        check (n (6, 0, 0) == -1 && n (6, 1, 0) == 91 && n (6, 1, 9) == 1 && n (6, 0, 1) == 80,
+               "Pro (2015) Programmer: 10x10 with empty corners");
+        check (n (7, 0, 0) == 0 && n (7, 7, 7) == 119 && n (7, 8, 7) == 120 && ac::launchpadLayout (7).palette == ac::PaletteKind::RedGreen,
+               "S / Mini X-Y: 16 x row-from-top + col, scene x8, red/green colours");
+        check (ac::nearestVelocity (ac::PaletteKind::RedGreen, juce::Colours::red) == 15
+                   && ac::nearestVelocity (ac::PaletteKind::RedGreen, juce::Colour (0xff00ff00)) == 60
+                   && ac::nearestVelocity (ac::PaletteKind::RedGreen, juce::Colour (0xffffff00)) == 63,
+               "Red/green palette: red 15, green 60, amber 63 (Novation's examples)");
     }
-
     // 12) Global track: layered merge, one block late
     {
         auto tb = std::make_unique<ac::TrackBus>();

@@ -73,14 +73,26 @@ KEYS 패널 왼쪽 위에서 **Keyboard** 또는 **Launchpad** 보기를 고른�
 **Keyboard 보기**: C-2(0) ~ G8(127), 가로 스크롤. 마우스를 올리면 음 이름, 번호, 간격, velocity가 표시된다.
 Relative 모드에서 파란 막대는 기준음 C2, 초록 점은 마지막 입력 노트다.
 
-**Launchpad 보기**: 패드에 노트 번호와, 선택된 경우 velocity가 표시된다(밝기가 velocity를 따른다).
-| 레이아웃 | 노트 |
-|---|---|
-| Session / Programmer (11-89) | `노트 = 10 x 행 + 열`, 1행이 맨 아래. 오른쪽 둥근 패드는 Scene 버튼(19, 29 … 89)이다. |
-| User 1 drum (36-107) | 왼쪽 절반 36-67, 오른쪽 절반 68-99, 한 줄에 4개씩 위로 올라간다. 오른쪽 둥근 버튼은 아래부터 100-107. MIDI 모니터로 장비와 맞는지 확인할 것(왼쪽 아래 패드 = 36, C1). 둥근 버튼 번호는 확인되지 않았다. Ableton MK2 가이드 기준 채널 6. |
-| User 2 (11-89) | Session과 같은 노트 번호(Novation MK2 Programmer's Reference 기준). Ableton MK2 가이드 기준 채널 14. |
+**Launchpad 보기**: KEYS 패널 위에서 모델과 레이아웃을 고른다. 패드에 노트 번호와, 선택된 경우 velocity가 표시되며,
+그 velocity로 장비에서 켜지는 색으로 칠해진다. 모드와 채널 정보는 각 모델의 Novation Programmer's Reference를 따랐다.
 
-Launchpad에서는 velocity가 색상 번호이고, 채널이 점등 방식을 정한다(장비의 Programmer's Reference 참고).
+| 모델 | 레이아웃 | 노트 |
+|---|---|---|
+| MK2 | Session / Programmer (11-89) | `노트 = 10 x 행 + 열`, 1행이 맨 아래. 오른쪽 열 19-89. 채널 1 고정, 2 깜빡임, 3 펄스. 맨 위 줄은 CC 104-111(표시 안 함). |
+| MK2 | User 1 drum (36-107) | 왼쪽 절반 36-67, 오른쪽 절반 68-99, 한 줄에 4개씩 위로. 오른쪽 열은 위 100 ~ 아래 107. 채널 6/7/8(부트로더에서 설정). |
+| MK2 | User 2 (11-89) | Session과 같은 번호, 채널 14/15/16. |
+| X / Mini MK3 | Programmer mode (11-99) | 그리드 11-88, 오른쪽 열 19-89, 맨 위 줄 91-98, 로고 99. 모든 LED가 노트를 받는다. 채널 1 고정, 2 깜빡임, 3 펄스. |
+| X / Mini MK3 | Custom Mode 3 drum (36-99) | 공장 기본 Custom Mode 3: 드럼 번호 36-67 / 68-99. |
+| Pro MK3 | Programmer mode (1-108) | 그리드 11-88, 왼쪽 10-80, 오른쪽 19-89, 위 90-98, 로고 99, 아래 두 줄 101-108과 1-8. 모든 버튼이 노트를 받는다. 채널 1 고정, 2 깜빡임, 3 펄스. |
+| Pro (2015) | Programmer layout (1-98) | 그리드 11-88과 둘레의 둥근 버튼(10x10). 이 모델의 둥근 버튼은 CC라서 노트로는 안 켜질 수 있다. 깜빡임/펄스는 SysEx가 필요하다. |
+| S / Mini MK1-2 / original | X-Y layout (0-120) | `노트 = 16 x 행 + 열`, 0행이 **맨 위**. Scene 버튼 x8. 색은 `velocity = 16 x green + red + 12`(red/green 0-3). 맨 위 줄은 CC 104-111. |
+| S / Mini MK1-2 / original | Drum rack layout (36-107) | MK2 User 1과 같은 번호, red/green 색. |
+
+**색상 선택기**(Launchpad 보기): 색상 링과 채도/명도 삼각형, 장비 팔레트가 있다.
+고른 색은 장비가 낼 수 있는 가장 가까운 색으로 바뀌고, 그 velocity가 포커스된 패드에 적용된다.
+*Apply to all selected pads*를 누르면 선택된 모든 패드에 적용된다. 128색 팔레트의 RGB 값은 MK2와 같은 표를 쓰는
+QLC+의 APC mini mk2 표(Apache-2.0)에서 가져왔으며, 실제 LED 색과는 조금 다를 수 있다.
+
 Launchpad 보기에서는 **Absolute** 모드를 쓴다. Relative 모드는 모든 노트를 옮겨 버린다.
 
 건반 선택과 보기 설정은 프리셋이나 Live 세트와 함께 저장된다. 다만 선택은 호스트 파라미터가 아니므로 오토메이션은 되지 않는다.
@@ -156,7 +168,7 @@ JUCE는 `../LoopbackMixer/JUCE`가 있으면 그것을 쓰고, 없으면 configu
 
 > 이전 이름은 MidiPulse다. 플러그인 ID는 그대로 유지했으므로 MidiPulse로 저장한 Live 세트도 그대로 열린다.
 
-- `build/AbleChordTest_artefacts/Release/AbleChordTest.exe`: 타이밍 엔진 오프라인 테스트(38개)
+- `build/AbleChordTest_artefacts/Release/AbleChordTest.exe`: 타이밍 엔진 오프라인 테스트(48개)
 - `build/AbleChordShot_artefacts/Release/AbleChordShot.exe out.png [rel] [lp] [drum]`: UI 스냅샷 렌더.
   `AbleChordShot.exe x bus`: 인스턴스 3개로 전역 트랙 통합 점검.
   `AbleChordShot.exe x drag`: 레이어 목록의 홀드 후 드래그 점검

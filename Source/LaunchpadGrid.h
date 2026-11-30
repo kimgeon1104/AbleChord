@@ -1,78 +1,55 @@
 #pragma once
-// Launchpad-style pad grid for selecting output notes by pad position.
-//  Session / Programmer and User 2: note = 10 * row + col (row 1 = bottom), right column = x9.
-//  User 1 (drum) layout: two 4x8 halves, left 36..67 and right 68..99, 4 notes per row upward;
-//  right column 100..107 from the bottom (not confirmed against Novation's note chart).
-// Same mouse/keyboard rules as the keyboard view; mouse wheel on a selected pad nudges velocity.
+// Launchpad-style pad grid for selecting output notes by pad position, for several Launchpad
+// models and layouts (see LaunchpadLayouts.h). Pads are drawn in the colour their velocity
+// lights on the device. Same mouse/keyboard rules as the keyboard view; mouse wheel on a
+// selected pad nudges its velocity.
 #include "KeyModel.h"
-#include "LaunchpadPalette.h"
+#include "LaunchpadLayouts.h"
 
 class LaunchpadGrid : public juce::Component
 {
 public:
-    enum class Layout { Session = 0, Drum = 1, User2 = 2 };
-
     juce::Colour accent { 0xffffa53d }, bg { 0xff22252b };
 
     explicit LaunchpadGrid (KeyModel& m) : model (m) { setWantsKeyboardFocus (true); }
 
-    void setLayout (Layout l)
+    void setLayout (int id)
     {
-        if (l == layout) return;
-        layout = l;
+        if (id == layoutId) return;
+        layoutId = id;
         repaint();
     }
-    Layout getLayout() const { return layout; }
+    int getLayout() const { return layoutId; }
+    const ac::LpLayout& layout() const { return ac::launchpadLayout (layoutId); }
 
-    static int noteFor (Layout l, int col, int rowFromBottom) // col 0..8, row 0..7
-    {
-        if (l != Layout::Drum) // Session and User 2 share the same note numbers
-            return 10 * (rowFromBottom + 1) + (col + 1);
-        if (col > 7) return 100 + rowFromBottom; // side buttons
-        return (col < 4 ? 36 : 68) + rowFromBottom * 4 + (col % 4);
-    }
-
-    int numCols() const { return 9; }
-
-    // One-line description of the current layout (shown under the grid).
-    juce::String layoutHint() const
-    {
-        switch (layout)
-        {
-            case Layout::Session: return "Session: note = 10 x row + column, scene buttons x9. Velocity = palette colour.";
-            case Layout::User2:   return "User 2: same numbers as Session; Ableton's MK2 guide lists channel 14.";
-            case Layout::Drum:    return "User 1 drum (ch 6): 36-67 | 68-99, side 100-107 (unconfirmed). Bottom-left = 36.";
-        }
-        return {};
-    }
-
-    int preferredWidth() const { return (int) (cellSize() * 9.0f) + 20; }
+    juce::String layoutHint() const { return layout().hint; }
 
     void paint (juce::Graphics& g) override
     {
-        const auto area = gridArea();
+        const auto& L = layout();
         const float cell = cellSize();
         g.setColour (bg);
-        g.fillRoundedRectangle (area.expanded (6.0f), 6.0f);
+        g.fillRoundedRectangle (gridArea().expanded (6.0f), 6.0f);
 
-        for (int c = 0; c < numCols(); ++c)
-            for (int r = 0; r < 8; ++r)
+        for (int rt = 0; rt < L.numRows(); ++rt)
+            for (int c = 0; c < L.numCols(); ++c)
             {
-                const int n = noteFor (layout, c, r);
-                auto pad = padRect (c, r);
-                const bool side = c == 8;
+                const auto lc = L.at (c, rt);
+                if (lc.note < 0) continue;
+                const int n = lc.note;
+                auto pad = padRect (c, rt);
                 const bool on = model.isOn (n);
                 const int v = on ? model.getVel (n) : 0;
+                const auto lit = ac::velocityColour (L.palette, v);
 
-                const auto lit = ac::paletteColour (v); // what the Launchpad shows for this velocity
                 g.setColour (on ? lit : juce::Colour (0xff3a3f48));
-                if (side) g.fillEllipse (pad.reduced (cell * 0.12f));
+                if (lc.round) g.fillEllipse (pad.reduced (cell * 0.08f));
                 else g.fillRoundedRectangle (pad, 4.0f);
 
                 if (n == model.focused)
                 {
                     g.setColour (juce::Colours::white);
-                    if (side) g.drawEllipse (pad.reduced (cell * 0.12f - 1.0f), 2.0f);
+                    if (lc.round) g.drawEllipse (pad.reduced (cell * 0.08f - 1.0f), 2.0f);
                     else g.drawRoundedRectangle (pad.expanded (1.0f), 4.0f, 2.0f);
                 }
                 if (n == hoverNote && ! on)
@@ -83,17 +60,17 @@ public:
 
                 g.setColour (on ? (lit.getPerceivedBrightness() > 0.55f ? juce::Colours::black : juce::Colours::white)
                                 : juce::Colour (0xff9aa1ab));
-                g.setFont (juce::FontOptions (juce::jmin (11.0f, cell * 0.32f)));
+                const float fs = juce::jmin (11.0f, cell * 0.34f);
+                g.setFont (juce::FontOptions (fs));
                 if (on)
                 {
                     g.drawText (juce::String (n), pad.removeFromTop (pad.getHeight() * 0.5f), juce::Justification::centredBottom);
-                    g.setFont (juce::FontOptions (juce::jmin (11.0f, cell * 0.32f), juce::Font::bold));
+                    g.setFont (juce::FontOptions (fs, juce::Font::bold));
                     g.drawText (juce::String (v), pad, juce::Justification::centredTop);
                 }
                 else
                     g.drawText (juce::String (n), pad, juce::Justification::centred);
             }
-
     }
 
     void mouseDown (const juce::MouseEvent& e) override
@@ -150,32 +127,45 @@ public:
 private:
     enum class Paint { None, On, Off };
 
-    float cellSize() const { return juce::jmin (34.0f, (getHeight() - 12.0f) / 8.0f); }
+    float cellSize() const
+    {
+        const auto& L = layout();
+        return juce::jmin (34.0f, (getHeight() - 12.0f) / (float) L.numRows(), (getWidth() - 22.0f) / (float) L.numCols());
+    }
 
     juce::Rectangle<float> gridArea() const
     {
+        const auto& L = layout();
         const float c = cellSize();
-        return { 8.0f, 6.0f, c * 9.0f, c * 8.0f }; // always reserve 9 columns so the legend doesn't jump
+        return { 8.0f, 6.0f, c * L.numCols() + 6.0f, c * L.numRows() };
     }
 
-    juce::Rectangle<float> padRect (int col, int rowFromBottom) const
+    // Drum layouts get a small gap between the two 4-column halves.
+    bool splitHalves() const
+    {
+        const auto& L = layout();
+        return L.numCols() >= 8 && L.at (0, L.numRows() - 1).note == 36;
+    }
+
+    juce::Rectangle<float> padRect (int col, int rowFromTop) const
     {
         const float c = cellSize();
         const auto a = gridArea();
-        const float gap = (layout == Layout::Drum && col >= 4) ? 6.0f : 0.0f; // split the two drum halves
-        return { a.getX() + col * c + gap, a.getY() + (7 - rowFromBottom) * c, c - 4.0f, c - 4.0f };
+        const float gap = (splitHalves() && col >= 4) ? 6.0f : 0.0f;
+        return { a.getX() + col * c + gap, a.getY() + rowFromTop * c, c - 4.0f, c - 4.0f };
     }
 
     int padAt (juce::Point<float> p) const
     {
-        for (int c = 0; c < numCols(); ++c)
-            for (int r = 0; r < 8; ++r)
-                if (padRect (c, r).expanded (2.0f).contains (p)) return noteFor (layout, c, r);
+        const auto& L = layout();
+        for (int rt = 0; rt < L.numRows(); ++rt)
+            for (int c = 0; c < L.numCols(); ++c)
+                if (L.at (c, rt).note >= 0 && padRect (c, rt).expanded (2.0f).contains (p)) return L.at (c, rt).note;
         return -1;
     }
 
     KeyModel& model;
-    Layout layout = Layout::Session;
+    int layoutId = 0;
     Paint painting = Paint::None;
     int lastPainted = -1, hoverNote = -1;
 };
