@@ -53,17 +53,35 @@ Release mode combinations:
 | Off | Off | Same as Hold. |
 
 ### Keys
+Choose the view at the top left of the KEYS panel: **Keyboard** or **Launchpad**. Both edit the same selection.
+
 | Action | Result |
 |---|---|
-| Click / drag on keys | Toggles selection. Dragging applies the same state (on or off) as the first key you clicked. |
-| Right-click (drag) on keys | Deselects. |
-| Drag the bars above the keys | Sets the velocity (1–127) of selected keys. Drag sideways to draw across several keys. |
-| New key vel | Velocity given to newly selected keys. |
+| Click an unselected key / pad | Selects it (with *New vel*) and focuses it. Drag to select more. |
+| Click a selected key / pad | Focuses it (the focused key has a white outline). |
+| Right-click (drag) | Deselects. |
+| Drag the bars above the keys | Sets velocity (keyboard view). Drag sideways to draw across several keys. |
+| Mouse wheel on a pad | Velocity +-1, Shift +-10 (Launchpad view). |
+| Type `0`-`9`, then Enter | Sets the focused key's velocity. The **vel** box at the top right can also be edited directly. |
+| Up / Down | Velocity +-1 (Shift: +-10). Page Up / Page Down: +-10. |
+| Left / Right, Tab | Moves focus to the previous / next selected key. |
+| Delete / Backspace | Deselects the focused key. |
+| New vel | Velocity given to newly selected keys. |
 | Clear | Deselects everything. |
 
-- The range is C-2 (0) to G8 (127) and scrolls horizontally. Hovering shows the note name, interval and velocity.
-- In Relative mode the blue bar marks the C2 reference and the green dot marks the last input note.
-- The key selection is saved with presets and Live Sets, but it is not a host parameter, so it can't be automated.
+**Keyboard view**: C-2 (0) to G8 (127), scrolls horizontally. Hovering shows the note name, number, interval and velocity.
+In Relative mode the blue bar marks the C2 reference and the green dot marks the last input note.
+
+**Launchpad view**: pads show their note number and, when selected, their velocity (brightness follows velocity).
+| Layout | Notes |
+|---|---|
+| Session / Programmer (11-89) | `note = 10 x row + column`, row 1 at the bottom. The round pads on the right are the scene buttons (19, 29 ... 89). |
+| User 1 drum (36-99) | Left half 36-67 and right half 68-99, four notes per row counting upward. Check it against your device with a MIDI monitor; the bottom-left pad should read 36 (C1). |
+
+On a Launchpad, velocity is the colour index, and the channel chooses the lighting behaviour
+(see the device's Programmer's Reference). Use **Absolute** pitch mode with the Launchpad view, because Relative mode shifts every note.
+
+The key selection and the chosen view are saved with presets and Live Sets, but the selection is not a host parameter, so it can't be automated.
 
 ### Clock
 | Control | What it does |
@@ -96,7 +114,7 @@ Requires Visual Studio 2022 Build Tools, CMake and Ninja.
 JUCE is taken from `../LoopbackMixer/JUCE` if it exists, otherwise JUCE 8.0.4 is downloaded at configure time.
 Pass `-DJUCE_DIR=<path>` to use another JUCE checkout.
 
-- `build/AbleChordTest_artefacts/Release/AbleChordTest.exe`: offline tests of the timing engine (17 tests)
-- `build/AbleChordShot_artefacts/Release/AbleChordShot.exe out.png [rel]`: renders the editor to a PNG
+- `build/AbleChordTest_artefacts/Release/AbleChordTest.exe`: offline tests of the timing engine (26 tests)
+- `build/AbleChordShot_artefacts/Release/AbleChordShot.exe out.png [rel] [lp] [drum]`: renders the editor to a PNG
 
 > The plugin used to be called MidiPulse. Its plugin ID is unchanged, so Live Sets saved with MidiPulse still open.

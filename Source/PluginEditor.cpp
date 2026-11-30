@@ -4,7 +4,8 @@ namespace
 {
 const juce::Colour kBg { 0xff1e2126 }, kPanel { 0xff2a2e35 }, kAccent { 0xffffa53d }, kText { 0xffd8dce2 },
     kDim { 0xff7d848f };
-constexpr int kW = 900, kH = 560;
+constexpr int kW = 900, kH = 650;
+constexpr int kAreaH = 284; // keyboard / grid area height
 constexpr int kKeysTop = 284;
 
 juce::String nn (int n) { return juce::MidiMessage::getMidiNoteName (n, true, true, 3); }
@@ -42,27 +43,58 @@ AbleChordEditor::AbleChordEditor (AbleChordProcessor& p) : AudioProcessorEditor 
     makeToggle (runStopped, runStoppedAtt, "runStopped", "Run when stopped");
     makeToggle (thru, thruAtt, "thru", "MIDI Thru");
 
-    // --- keyboard
-    keyboard.getVel = [this] (int n) { return proc.getKeyVel (n); };
-    keyboard.setVel = [this] (int n, int v) { proc.setKeyVel (n, v); };
-    keyboard.getDefaultVel = [this] { return (int) proc.apvts.getRawParameterValue ("defaultVel")->load(); };
+    // --- keys: shared model for keyboard and Launchpad views
+    keyModel.getVel = [this] (int n) { return proc.getKeyVel (n); };
+    keyModel.setVel = [this] (int n, int v) { proc.setKeyVel (n, v); };
+    keyModel.getDefaultVel = [this] { return (int) proc.apvts.getRawParameterValue ("defaultVel")->load(); };
+    keyModel.onChange = [this] { keysChanged(); };
+    keyModel.onDigit = [this] (juce::juce_wchar c) {
+        if (! keyModel.isOn (keyModel.focused)) return;
+        velEdit.grabKeyboardFocus();
+        velEdit.setText (juce::String::charToString (c), juce::dontSendNotification);
+        velEdit.moveCaretToEnd();
+    };
+
     keyboard.onHover = [this] (int n) { hoverNote = n; updateKeyInfo(); };
-    keyboard.accent = kAccent;
+    grid.onHover = [this] (int n) { hoverNote = n; updateKeyInfo(); };
+    keyboard.accent = grid.accent = kAccent;
     keyView.setViewedComponent (&keyboard, false);
     keyView.setScrollBarsShown (false, true);
     keyView.setScrollBarThickness (10);
     addAndMakeVisible (keyView);
+    addChildComponent (grid);
+
+    viewBox.addItemList ({ "Keyboard", "Launchpad" }, 1);
+    viewBox.onChange = [this] { setView (viewBox.getSelectedItemIndex()); };
+    addAndMakeVisible (viewBox);
+    layoutBox.addItemList ({ "Session / Programmer (11-89)", "User 1 drum (36-99)" }, 1);
+    layoutBox.onChange = [this] { setLpLayout (layoutBox.getSelectedItemIndex()); };
+    addChildComponent (layoutBox);
+
+    focusLbl.setJustificationType (juce::Justification::centredRight);
+    addAndMakeVisible (focusLbl);
+    velEdit.setInputRestrictions (3, "0123456789");
+    velEdit.setJustification (juce::Justification::centred);
+    velEdit.setColour (juce::TextEditor::backgroundColourId, kPanel.brighter (0.1f));
+    velEdit.setColour (juce::TextEditor::outlineColourId, kDim);
+    velEdit.setColour (juce::TextEditor::focusedOutlineColourId, kAccent);
+    velEdit.setColour (juce::TextEditor::textColourId, kText);
+    velEdit.setSelectAllWhenFocused (true);
+    velEdit.onReturnKey = [this] { applyVelEdit(); };
+    velEdit.onFocusLost = [this] { applyVelEdit(); };
+    velEdit.onEscapeKey = [this] { keysChanged(); };
+    addAndMakeVisible (velEdit);
 
     defaultVel.setSliderStyle (juce::Slider::LinearBar);
     defaultVel.setColour (juce::Slider::trackColourId, kAccent.withAlpha (0.55f));
     defaultVel.setColour (juce::Slider::textBoxTextColourId, kText);
     addAndMakeVisible (defaultVel);
     defaultVelAtt = std::make_unique<SliderAtt> (proc.apvts, "defaultVel", defaultVel);
-    defaultVelLbl.setText ("New key vel", juce::dontSendNotification);
+    defaultVelLbl.setText ("New vel", juce::dontSendNotification);
     defaultVelLbl.setColour (juce::Label::textColourId, kDim);
     addAndMakeVisible (defaultVelLbl);
 
-    clearBtn.onClick = [this] { proc.clearKeys(); keyboard.repaint(); };
+    clearBtn.onClick = [this] { proc.clearKeys(); keyModel.focused = -1; keysChanged(); };
     addAndMakeVisible (clearBtn);
 
     for (auto* l : { &keyInfo, &modeHint })
@@ -80,6 +112,9 @@ AbleChordEditor::AbleChordEditor (AbleChordProcessor& p) : AudioProcessorEditor 
 
     setSize (kW, kH);
     keyView.setViewPosition ((int) (KeyboardSelector::whiteIndex (36) * KeyboardSelector::kWhiteW), 0); // start at C1
+    keyModel.focused = keyModel.neighbour (-1, +1);
+    setLpLayout ((int) proc.apvts.state.getProperty ("lpLayout", 0));
+    setView ((int) proc.apvts.state.getProperty ("keysView", 0));
     startTimerHz (20);
     timerCallback(); // sync markers/labels immediately instead of after the first tick
 }
@@ -149,7 +184,7 @@ void AbleChordEditor::updateKeyInfo()
     juce::String txt;
     if (hoverNote >= 0)
     {
-        txt << nn (hoverNote);
+        txt << nn (hoverNote) << " [" << hoverNote << "]";
         if (rel) txt << " (" << (hoverNote - mp::kRootNote >= 0 ? "+" : "") << (hoverNote - mp::kRootNote) << ")";
         const int v = proc.getKeyVel (hoverNote);
         txt << (v > 0 ? "   vel " + juce::String (v) : juce::String ("   off"));
@@ -161,9 +196,57 @@ void AbleChordEditor::updateKeyInfo()
     }
     keyInfo.setText (txt, juce::dontSendNotification);
 
+    if (grid.isVisible())
+        modeHint.setText ("Launchpad view: pads map to note numbers; " + juce::String (rel ? "Relative mode shifts them by (key - C2)!" : "use Absolute pitch mode"),
+                          juce::dontSendNotification);
+    else
     modeHint.setText (rel ? "Relative: output = input + (key - C2)   [blue = C2 ref, green = input]"
                           : "Absolute: selected keys out, input pitch ignored",
                       juce::dontSendNotification);
+}
+
+void AbleChordEditor::setView (int view)
+{
+    view = juce::jlimit (0, 1, view);
+    proc.apvts.state.setProperty ("keysView", view, nullptr); // UI-only, saved with the plugin state
+    viewBox.setSelectedItemIndex (view, juce::dontSendNotification);
+    keyView.setVisible (view == 0);
+    grid.setVisible (view == 1);
+    layoutBox.setVisible (view == 1);
+    updateKeyInfo();
+}
+
+void AbleChordEditor::setLpLayout (int layout)
+{
+    layout = juce::jlimit (0, 1, layout);
+    proc.apvts.state.setProperty ("lpLayout", layout, nullptr);
+    layoutBox.setSelectedItemIndex (layout, juce::dontSendNotification);
+    grid.setLayout ((LaunchpadGrid::Layout) layout);
+}
+
+void AbleChordEditor::applyVelEdit()
+{
+    const auto t = velEdit.getText().trim();
+    if (t.isNotEmpty() && keyModel.isOn (keyModel.focused))
+        keyModel.setFocusedVel (t.getIntValue()); // calls keysChanged()
+    else
+        keysChanged();
+    if (velEdit.hasKeyboardFocus (false))
+        (grid.isVisible() ? static_cast<juce::Component&> (grid) : keyboard).grabKeyboardFocus();
+}
+
+void AbleChordEditor::keysChanged()
+{
+    const int f = keyModel.focused;
+    const bool on = keyModel.isOn (f);
+    focusLbl.setText (on ? "Key " + nn (f) + " (" + juce::String (f) + ")  vel" : juce::String ("Select a key  vel"),
+                      juce::dontSendNotification);
+    if (! velEdit.hasKeyboardFocus (false))
+        velEdit.setText (on ? juce::String (proc.getKeyVel (f)) : juce::String(), juce::dontSendNotification);
+    velEdit.setEnabled (on);
+    keyboard.repaint();
+    grid.repaint();
+    updateKeyInfo();
 }
 
 void AbleChordEditor::timerCallback()
@@ -182,7 +265,7 @@ void AbleChordEditor::timerCallback()
         keyboard.referenceNote = ref;
         keyboard.inputNote = in;
         seenKeysVersion = ver;
-        keyboard.repaint();
+        keysChanged();
     }
     updateKeyInfo();
 
@@ -208,8 +291,8 @@ void AbleChordEditor::paint (juce::Graphics& g)
     g.setFont (juce::FontOptions (11.0f));
     g.drawText ("TRIGGER", 20, 46, 100, 14, juce::Justification::centredLeft);
     g.drawText ("CLOCK", 20, 166, 100, 14, juce::Justification::centredLeft);
-    g.drawText ("KEYS  (click/drag keys to select, drag bars to set velocity, right-click to remove)", 20, kKeysTop + 2,
-                600, 14, juce::Justification::centredLeft);
+    g.drawText ("KEYS   click: select / focus   right-click: remove   0-9 + Enter or Up/Down: velocity of focused key",
+                20, kKeysTop + 2, kW - 40, 14, juce::Justification::centredLeft);
 }
 
 void AbleChordEditor::resized()
@@ -244,10 +327,17 @@ void AbleChordEditor::resized()
 
     // --- Keys
     y = kKeysTop + 20;
-    defaultVelLbl.setBounds (20, y, 80, 24);
-    defaultVel.setBounds (100, y, 130, 24);
-    clearBtn.setBounds (240, y, 60, 24);
-    keyInfo.setBounds (312, y, kW - 330, 24);
-    keyView.setBounds (20, y + 30, kW - 40, KeyboardSelector::kLaneH + KeyboardSelector::kWhiteH + 10);
-    modeHint.setBounds (20, keyView.getBottom() + 2, kW - 40, 18);
+    viewBox.setBounds (20, y, 110, 24);
+    layoutBox.setBounds (138, y, 210, 24);
+    defaultVelLbl.setBounds (356, y, 56, 24);
+    defaultVel.setBounds (412, y, 96, 24);
+    clearBtn.setBounds (516, y, 56, 24);
+    focusLbl.setBounds (580, y, 240, 24);
+    velEdit.setBounds (824, y, 56, 24);
+
+    const juce::Rectangle<int> area (20, y + 30, kW - 40, kAreaH);
+    keyView.setBounds (area.withHeight (KeyboardSelector::kLaneH + KeyboardSelector::kWhiteH + 10));
+    grid.setBounds (area);
+    keyInfo.setBounds (20, area.getBottom() + 2, (kW - 40) / 2, 18);
+    modeHint.setBounds (kW / 2, area.getBottom() + 2, kW / 2 - 20, 18);
 }

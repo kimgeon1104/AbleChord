@@ -1,5 +1,7 @@
 // Offline tests for mp::PulseEngine: feeds blocks of MIDI and checks the output timing.
 #include "PulseEngine.h"
+#include "KeyModel.h"
+#include "LaunchpadGrid.h"
 #include <cstdio>
 
 namespace
@@ -157,6 +159,42 @@ int main()
         auto out = run (e, s, 10, keys ({ { 0, true, 60, 100 } }));
         long long offT = -1; for (auto& x : out) if (! x.on) { offT = x.t; break; }
         check (offT >= 1195 && offT <= 1201, "Gate 25% of 4800 = ~1200 samples");
+    }
+    // 10) Keyboard velocity editing (KeyModel)
+    {
+        int vel[128] = {};
+        juce::String typed;
+        KeyModel m;
+        m.getVel = [&] (int n) { return vel[n]; };
+        m.setVel = [&] (int n, int v) { vel[n] = v; };
+        m.getDefaultVel = [] { return 100; };
+        m.onDigit = [&] (juce::juce_wchar c) { typed += juce::String::charToString (c); };
+        using KP = juce::KeyPress;
+        m.select (48); m.select (52); m.select (55);
+        check (m.focused == 55 && vel[52] == 100, "KeyModel: select sets default vel and focuses");
+        m.handleKey (KP (KP::upKey));
+        m.handleKey (KP (KP::downKey, juce::ModifierKeys::shiftModifier, 0));
+        check (vel[55] == 91, "KeyModel: Up +1, Shift+Down -10");
+        for (int i = 0; i < 20; ++i) m.handleKey (KP (KP::upKey, juce::ModifierKeys::shiftModifier, 0));
+        check (vel[55] == 127, "KeyModel: velocity clamps at 127");
+        m.handleKey (KP (KP::rightKey));
+        check (m.focused == 48, "KeyModel: Right wraps to first selected key");
+        m.handleKey (KP (KP::leftKey));
+        check (m.focused == 55, "KeyModel: Left wraps to last selected key");
+        m.handleKey (KP ('7', {}, '7'));
+        check (typed == "7", "KeyModel: digit opens velocity entry");
+        m.handleKey (KP (KP::deleteKey));
+        check (vel[55] == 0 && m.focused == 52, "KeyModel: Delete removes key, focus moves to neighbour");
+    }
+    // 11) Launchpad layouts
+    {
+        using L = LaunchpadGrid::Layout;
+        check (LaunchpadGrid::noteFor (L::Session, 0, 0) == 11 && LaunchpadGrid::noteFor (L::Session, 7, 7) == 88
+                   && LaunchpadGrid::noteFor (L::Session, 8, 3) == 49,
+               "Launchpad Session: 11 bottom-left, 88 top-right, scene x9");
+        check (LaunchpadGrid::noteFor (L::Drum, 0, 0) == 36 && LaunchpadGrid::noteFor (L::Drum, 3, 7) == 67
+                   && LaunchpadGrid::noteFor (L::Drum, 4, 0) == 68 && LaunchpadGrid::noteFor (L::Drum, 7, 7) == 99,
+               "Launchpad User 1: 36..67 left half, 68..99 right half");
     }
 
     std::printf ("\n%s (%d failures)\n", failures ? "FAILED" : "ALL PASSED", failures);

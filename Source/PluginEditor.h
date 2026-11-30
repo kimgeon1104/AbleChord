@@ -1,6 +1,7 @@
 #pragma once
 #include "PluginProcessor.h"
 #include "KeyboardSelector.h"
+#include "LaunchpadGrid.h"
 
 class AbleChordEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
@@ -15,6 +16,10 @@ private:
     void timerCallback() override;
     void updateEnablement();
     void updateKeyInfo();
+    void setView (int view);       // 0 = keyboard, 1 = Launchpad
+    void setLpLayout (int layout); // LaunchpadGrid::Layout
+    void applyVelEdit();
+    void keysChanged();
 
     using SliderAtt = juce::AudioProcessorValueTreeState::SliderAttachment;
     using ButtonAtt = juce::AudioProcessorValueTreeState::ButtonAttachment;
@@ -44,8 +49,13 @@ private:
     Labeled velWeight, rate, gate, channel;
 
     // Keys
-    KeyboardSelector keyboard;
+    KeyModel keyModel;
+    KeyboardSelector keyboard { keyModel };
+    LaunchpadGrid grid { keyModel };
     juce::Viewport keyView;
+    juce::ComboBox viewBox, layoutBox;
+    juce::Label focusLbl;
+    juce::TextEditor velEdit;
     juce::Slider defaultVel;
     juce::Label defaultVelLbl, keyInfo, modeHint;
     std::unique_ptr<SliderAtt> defaultVelAtt;

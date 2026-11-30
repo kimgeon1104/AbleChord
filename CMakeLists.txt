@@ -35,7 +35,7 @@ juce_add_plugin(AbleChord
     NEEDS_MIDI_INPUT TRUE
     NEEDS_MIDI_OUTPUT TRUE
     IS_MIDI_EFFECT FALSE
-    EDITOR_WANTS_KEYBOARD_FOCUS FALSE
+    EDITOR_WANTS_KEYBOARD_FOCUS TRUE
     VST3_CATEGORIES Instrument Generator
     COPY_PLUGIN_AFTER_BUILD FALSE)
 
@@ -64,6 +64,7 @@ target_include_directories(AbleChordTest PRIVATE Source)
 target_compile_definitions(AbleChordTest PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
 target_link_libraries(AbleChordTest PRIVATE
     juce::juce_audio_basics
+    juce::juce_gui_basics
     juce::juce_recommended_config_flags)
 
 # Renders the editor to a PNG (layout check without a DAW).

@@ -53,18 +53,36 @@ Release 모드 조합:
 | On | On | 뗄 때 시작해 다음 키를 누를 때까지 출력한다. |
 | Off | Off | Hold와 같다. |
 
-### Keys (건반)
+### Keys (건반 / Launchpad)
+KEYS 패널 왼쪽 위에서 **Keyboard** 또는 **Launchpad** 보기를 고른다. 두 보기는 같은 선택을 편집한다.
+
 | 조작 | 동작 |
 |---|---|
-| 건반 클릭 / 드래그 | 선택과 해제를 전환한다. 드래그하면 처음 누른 건반과 같은 상태(선택 또는 해제)로 연속 적용한다. |
-| 건반 우클릭(드래그) | 선택 해제 |
-| 건반 위 막대 드래그 | 선택된 건반의 velocity(1–127)를 정한다. 좌우로 끌면 여러 건반을 한 번에 그릴 수 있다. |
-| New key vel | 새로 선택하는 건반에 처음 적용할 velocity |
+| 선택 안 된 건반/패드 클릭 | 선택(*New vel* 값 적용)하고 포커스를 준다. 드래그하면 여러 개를 선택한다. |
+| 선택된 건반/패드 클릭 | 포커스만 준다(흰 테두리 표시). |
+| 우클릭(드래그) | 선택 해제 |
+| 건반 위 막대 드래그 | velocity 설정(Keyboard 보기). 좌우로 끌면 여러 건반을 한 번에 그린다. |
+| 패드 위 마우스 휠 | velocity +-1, Shift는 +-10 (Launchpad 보기) |
+| `0`~`9` 입력 후 Enter | 포커스된 건반의 velocity를 설정한다. 오른쪽 위 **vel** 칸을 직접 고쳐도 된다. |
+| ↑ / ↓ | velocity +-1 (Shift: +-10). Page Up / Page Down: +-10 |
+| ← / →, Tab | 이전/다음 선택 건반으로 포커스 이동 |
+| Delete / Backspace | 포커스된 건반 선택 해제 |
+| New vel | 새로 선택하는 건반에 처음 적용할 velocity |
 | Clear | 선택을 전부 해제한다. |
 
-- 범위는 C-2(0) ~ G8(127)이고 가로로 스크롤할 수 있다. 마우스를 올리면 음 이름, 간격, velocity가 표시된다.
-- Relative 모드에서 파란 막대는 기준음 C2를, 초록 점은 마지막 입력 노트를 표시한다.
-- 건반 선택은 프리셋이나 Live 세트와 함께 저장된다. 다만 호스트 파라미터가 아니므로 오토메이션은 되지 않는다.
+**Keyboard 보기**: C-2(0) ~ G8(127), 가로 스크롤. 마우스를 올리면 음 이름, 번호, 간격, velocity가 표시된다.
+Relative 모드에서 파란 막대는 기준음 C2, 초록 점은 마지막 입력 노트다.
+
+**Launchpad 보기**: 패드에 노트 번호와, 선택된 경우 velocity가 표시된다(밝기가 velocity를 따른다).
+| 레이아웃 | 노트 |
+|---|---|
+| Session / Programmer (11-89) | `노트 = 10 x 행 + 열`, 1행이 맨 아래. 오른쪽 둥근 패드는 Scene 버튼(19, 29 … 89)이다. |
+| User 1 drum (36-99) | 왼쪽 절반 36-67, 오른쪽 절반 68-99, 한 줄에 4개씩 위로 올라간다. MIDI 모니터로 장비와 맞는지 확인할 것(왼쪽 아래 패드 = 36, C1). |
+
+Launchpad에서는 velocity가 색상 번호이고, 채널이 점등 방식을 정한다(장비의 Programmer's Reference 참고).
+Launchpad 보기에서는 **Absolute** 모드를 쓴다. Relative 모드는 모든 노트를 옮겨 버린다.
+
+건반 선택과 보기 설정은 프리셋이나 Live 세트와 함께 저장된다. 다만 선택은 호스트 파라미터가 아니므로 오토메이션은 되지 않는다.
 
 ### Clock
 | 항목 | 설명 |
@@ -93,5 +111,5 @@ JUCE는 `../LoopbackMixer/JUCE`가 있으면 그것을 쓰고, 없으면 configu
 
 > 이전 이름은 MidiPulse다. 플러그인 ID는 그대로 유지했으므로 MidiPulse로 저장한 Live 세트도 그대로 열린다.
 
-- `build/AbleChordTest_artefacts/Release/AbleChordTest.exe`: 타이밍 엔진 오프라인 테스트(17개)
-- `build/AbleChordShot_artefacts/Release/AbleChordShot.exe out.png [rel]`: UI 스냅샷 렌더
+- `build/AbleChordTest_artefacts/Release/AbleChordTest.exe`: 타이밍 엔진 오프라인 테스트(26개)
+- `build/AbleChordShot_artefacts/Release/AbleChordShot.exe out.png [rel] [lp] [drum]`: UI 스냅샷 렌더
