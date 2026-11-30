@@ -1,29 +1,31 @@
-# MidiPulse
+# AbleChord
 
 Ableton Live용 VST3 플러그인. 지정한 pitch와 velocity의 MIDI 노트를 정해진 주기로 계속 내보낸다.
 출력할 음은 건반에서 직접 고르며 C-2부터 G8까지 128키 전부를 여러 개 선택할 수 있다(키마다 velocity 따로 지정).
 동작 모드는 Hold, Release, Always 세 가지다.
 속도는 Hz로 직접 정하거나 Live 템포에 동기화할 수 있다.
 
-## 설치
+## 설치 (Windows, 64-bit)
 
-`build/MidiPulse_artefacts/Release/VST3/MidiPulse.vst3` 폴더를
-`C:\Program Files\Common Files\VST3\`에 복사한다(관리자 권한 필요). 관리자 PowerShell에서는 다음과 같이 실행한다.
+1. [Releases](../../releases)에서 `AbleChord-<버전>-win64-vst3.zip`을 받아 압축을 푼다.
+2. 안에 있는 `AbleChord.vst3` 폴더를 `C:\Program Files\Common Files\VST3\`에 복사한다(관리자 권한 필요).
+
+직접 빌드했다면 관리자 PowerShell을 저장소 폴더에서 열고 다음을 실행한다.
 
 ```powershell
-Copy-Item -Recurse -Force "C:\Claude Dev\MidiPulse\build\MidiPulse_artefacts\Release\VST3\MidiPulse.vst3" "C:\Program Files\Common Files\VST3\"
+Copy-Item -Recurse -Force ".\build\AbleChord_artefacts\Release\VST3\AbleChord.vst3" "C:\Program Files\Common Files\VST3\"
 ```
 
 Live에서 Options → Preferences → Plug-ins로 가서 VST3 System Folder를 켜고 Rescan한다.
 
 ## Ableton에서 연결하기
 
-Live에는 VST용 "MIDI 이펙트" 슬롯이 없다. 그래서 MidiPulse는 **인스트루먼트로 로드**되고
+Live에는 VST용 "MIDI 이펙트" 슬롯이 없다. 그래서 AbleChord는 **인스트루먼트로 로드**되고
 (오디오는 무음), 생성한 MIDI는 다른 트랙에서 받아 쓴다.
 
-1. **트랙 A**(MIDI 트랙)에 MidiPulse를 넣는다. 입력 키보드나 클립은 이 트랙으로 보낸다.
+1. **트랙 A**(MIDI 트랙)에 AbleChord를 넣는다. 입력 키보드나 클립은 이 트랙으로 보낸다.
 2. **트랙 B**(MIDI 트랙)에 실제로 소리를 낼 악기를 넣는다.
-3. 트랙 B의 *MIDI From*을 `A-MIDI` → 두 번째 칸에서 `MidiPulse`로 설정한다. Monitor는 **In**으로 둔다.
+3. 트랙 B의 *MIDI From*을 `A-MIDI` → 두 번째 칸에서 `AbleChord`로 설정한다. Monitor는 **In**으로 둔다.
 4. Always 모드만 쓸 때는 트랙 A에 입력이 없어도 된다.
 
 ## 파라미터
@@ -80,10 +82,14 @@ Release 모드 조합:
 ## 빌드
 
 ```powershell
-cmd /c "C:\Claude Dev\MidiPulse\build.bat"
+cmd /c build.bat
 ```
 
-`../LoopbackMixer/JUCE`를 사용한다. 필요한 도구: VS 2022 Build Tools, CMake, Ninja.
+필요한 도구: VS 2022 Build Tools, CMake, Ninja.
+JUCE는 `../LoopbackMixer/JUCE`가 있으면 그것을 쓰고, 없으면 configure 때 JUCE 8.0.4를 자동으로 내려받는다.
+다른 위치의 JUCE를 쓰려면 `-DJUCE_DIR=<경로>`를 지정한다.
 
-- `build/MidiPulseTest_artefacts/Release/MidiPulseTest.exe`: 타이밍 엔진 오프라인 테스트(17개)
-- `build/MidiPulseShot_artefacts/Release/MidiPulseShot.exe out.png [rel]`: UI 스냅샷 렌더
+> 이전 이름은 MidiPulse다. 플러그인 ID는 그대로 유지했으므로 MidiPulse로 저장한 Live 세트도 그대로 열린다.
+
+- `build/AbleChordTest_artefacts/Release/AbleChordTest.exe`: 타이밍 엔진 오프라인 테스트(17개)
+- `build/AbleChordShot_artefacts/Release/AbleChordShot.exe out.png [rel]`: UI 스냅샷 렌더

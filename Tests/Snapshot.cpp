@@ -5,7 +5,7 @@
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI init;
-    MidiPulseProcessor p;
+    AbleChordProcessor p;
     p.apvts.getParameter ("pitchMode")->setValueNotifyingHost (argc > 2 ? 1.0f : 0.0f);
     p.setKeyVel (48, 100); p.setKeyVel (52, 70); p.setKeyVel (55, 110); p.setKeyVel (58, 45); p.setKeyVel (62, 90);
     std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());

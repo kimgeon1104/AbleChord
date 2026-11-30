@@ -2,11 +2,11 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "PulseEngine.h"
 
-class MidiPulseProcessor : public juce::AudioProcessor
+class AbleChordProcessor : public juce::AudioProcessor
 {
 public:
-    MidiPulseProcessor();
-    ~MidiPulseProcessor() override = default;
+    AbleChordProcessor();
+    ~AbleChordProcessor() override = default;
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
@@ -17,7 +17,7 @@ public:
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
 
-    const juce::String getName() const override { return "MidiPulse"; }
+    const juce::String getName() const override { return "AbleChord"; }
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return true; }
     bool isMidiEffect() const override { return false; }
@@ -57,5 +57,5 @@ private:
     mp::PulseEngine engine;
     bool wasBypassed = false;
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MidiPulseProcessor)
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AbleChordProcessor)
 };

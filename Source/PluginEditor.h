@@ -2,11 +2,11 @@
 #include "PluginProcessor.h"
 #include "KeyboardSelector.h"
 
-class MidiPulseEditor : public juce::AudioProcessorEditor, private juce::Timer
+class AbleChordEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
-    explicit MidiPulseEditor (MidiPulseProcessor&);
-    ~MidiPulseEditor() override;
+    explicit AbleChordEditor (AbleChordProcessor&);
+    ~AbleChordEditor() override;
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -31,7 +31,7 @@ private:
     void makeCombo (juce::ComboBox&, juce::Label&, std::unique_ptr<ComboAtt>&, const juce::String& id, const juce::String& text);
     void makeToggle (juce::ToggleButton&, std::unique_ptr<ButtonAtt>&, const juce::String& id, const juce::String& text);
 
-    MidiPulseProcessor& proc;
+    AbleChordProcessor& proc;
     juce::LookAndFeel_V4 lnf;
 
     juce::ComboBox mode, pitchMode, division;
@@ -55,5 +55,5 @@ private:
     juce::Label status;
     bool ledOn = false;
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MidiPulseEditor)
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AbleChordEditor)
 };

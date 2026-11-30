@@ -10,7 +10,7 @@ constexpr int kKeysTop = 284;
 juce::String nn (int n) { return juce::MidiMessage::getMidiNoteName (n, true, true, 3); }
 } // namespace
 
-MidiPulseEditor::MidiPulseEditor (MidiPulseProcessor& p) : AudioProcessorEditor (p), proc (p)
+AbleChordEditor::AbleChordEditor (AbleChordProcessor& p) : AudioProcessorEditor (p), proc (p)
 {
     lnf.setColour (juce::Slider::rotarySliderFillColourId, kAccent);
     lnf.setColour (juce::Slider::thumbColourId, kAccent);
@@ -84,13 +84,13 @@ MidiPulseEditor::MidiPulseEditor (MidiPulseProcessor& p) : AudioProcessorEditor 
     timerCallback(); // sync markers/labels immediately instead of after the first tick
 }
 
-MidiPulseEditor::~MidiPulseEditor()
+AbleChordEditor::~AbleChordEditor()
 {
     stopTimer();
     setLookAndFeel (nullptr);
 }
 
-void MidiPulseEditor::makeKnob (Labeled& k, const juce::String& id, const juce::String& text)
+void AbleChordEditor::makeKnob (Labeled& k, const juce::String& id, const juce::String& text)
 {
     k.slider.setSliderStyle (juce::Slider::RotaryVerticalDrag);
     k.slider.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 70, 18);
@@ -101,7 +101,7 @@ void MidiPulseEditor::makeKnob (Labeled& k, const juce::String& id, const juce::
     k.att = std::make_unique<SliderAtt> (proc.apvts, id, k.slider);
 }
 
-void MidiPulseEditor::makeCombo (juce::ComboBox& c, juce::Label& l, std::unique_ptr<ComboAtt>& att,
+void AbleChordEditor::makeCombo (juce::ComboBox& c, juce::Label& l, std::unique_ptr<ComboAtt>& att,
                                  const juce::String& id, const juce::String& text)
 {
     c.addItemList (proc.apvts.getParameter (id)->getAllValueStrings(), 1);
@@ -112,7 +112,7 @@ void MidiPulseEditor::makeCombo (juce::ComboBox& c, juce::Label& l, std::unique_
     att = std::make_unique<ComboAtt> (proc.apvts, id, c);
 }
 
-void MidiPulseEditor::makeToggle (juce::ToggleButton& b, std::unique_ptr<ButtonAtt>& att, const juce::String& id,
+void AbleChordEditor::makeToggle (juce::ToggleButton& b, std::unique_ptr<ButtonAtt>& att, const juce::String& id,
                                   const juce::String& text)
 {
     b.setButtonText (text);
@@ -120,7 +120,7 @@ void MidiPulseEditor::makeToggle (juce::ToggleButton& b, std::unique_ptr<ButtonA
     att = std::make_unique<ButtonAtt> (proc.apvts, id, b);
 }
 
-void MidiPulseEditor::updateEnablement()
+void AbleChordEditor::updateEnablement()
 {
     const bool isRelease = mode.getSelectedItemIndex() == 1;
     fireOnRelease.setEnabled (isRelease);
@@ -133,7 +133,7 @@ void MidiPulseEditor::updateEnablement()
     runStopped.setEnabled (synced);
 }
 
-void MidiPulseEditor::updateKeyInfo()
+void AbleChordEditor::updateKeyInfo()
 {
     const bool rel = pitchMode.getSelectedItemIndex() == 1;
     int count = 0;
@@ -166,7 +166,7 @@ void MidiPulseEditor::updateKeyInfo()
                       juce::dontSendNotification);
 }
 
-void MidiPulseEditor::timerCallback()
+void AbleChordEditor::timerCallback()
 {
     updateEnablement();
 
@@ -189,7 +189,7 @@ void MidiPulseEditor::timerCallback()
     status.setText (juce::String (proc.uiBpm.load(), 1) + " BPM", juce::dontSendNotification);
 }
 
-void MidiPulseEditor::paint (juce::Graphics& g)
+void AbleChordEditor::paint (juce::Graphics& g)
 {
     g.fillAll (kBg);
 
@@ -197,7 +197,7 @@ void MidiPulseEditor::paint (juce::Graphics& g)
     g.fillEllipse (16.0f, 15.0f, 14.0f, 14.0f);
     g.setColour (kText);
     g.setFont (juce::FontOptions (20.0f, juce::Font::bold));
-    g.drawText ("MidiPulse", 38, 8, 200, 28, juce::Justification::centredLeft);
+    g.drawText ("AbleChord", 38, 8, 200, 28, juce::Justification::centredLeft);
 
     g.setColour (kPanel);
     g.fillRoundedRectangle (10.0f, 44.0f, kW - 20.0f, 112.0f, 6.0f);
@@ -212,7 +212,7 @@ void MidiPulseEditor::paint (juce::Graphics& g)
                 600, 14, juce::Justification::centredLeft);
 }
 
-void MidiPulseEditor::resized()
+void AbleChordEditor::resized()
 {
     status.setBounds (kW - 220, 8, 205, 28);
 

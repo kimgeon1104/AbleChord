@@ -1,5 +1,5 @@
 #pragma once
-// MidiPulse timing/trigger engine. Header-only, depends only on juce_audio_basics,
+// AbleChord timing/trigger engine. Header-only, depends only on juce_audio_basics,
 // so the console test can drive it without a host.
 
 #include <juce_audio_basics/juce_audio_basics.h>

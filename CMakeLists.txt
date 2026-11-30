@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(MidiPulse VERSION 1.0.0)
+project(AbleChord VERSION 1.0.0)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -25,12 +25,12 @@ endif()
 
 # Ableton Live has no VST MIDI-effect slot, so this loads as an instrument that
 # outputs silent audio plus MIDI. Another track picks up the MIDI via "MIDI From".
-juce_add_plugin(MidiPulse
+juce_add_plugin(AbleChord
     COMPANY_NAME "LocalDev"
     PLUGIN_MANUFACTURER_CODE Lcdv
-    PLUGIN_CODE MPls
+    PLUGIN_CODE MPls  # kept from MidiPulse: same VST3 class ID, existing Live sets keep working
     FORMATS VST3
-    PRODUCT_NAME "MidiPulse"
+    PRODUCT_NAME "AbleChord"
     IS_SYNTH TRUE
     NEEDS_MIDI_INPUT TRUE
     NEEDS_MIDI_OUTPUT TRUE
@@ -39,17 +39,17 @@ juce_add_plugin(MidiPulse
     VST3_CATEGORIES Instrument Generator
     COPY_PLUGIN_AFTER_BUILD FALSE)
 
-target_sources(MidiPulse PRIVATE
+target_sources(AbleChord PRIVATE
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp)
 
-target_compile_definitions(MidiPulse PUBLIC
+target_compile_definitions(AbleChord PUBLIC
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_VST3_CAN_REPLACE_VST2=0
     JUCE_DISPLAY_SPLASH_SCREEN=0)
 
-target_link_libraries(MidiPulse
+target_link_libraries(AbleChord
     PRIVATE
         juce::juce_audio_utils
     PUBLIC
@@ -58,17 +58,17 @@ target_link_libraries(MidiPulse
         juce::juce_recommended_warning_flags)
 
 # Offline test of the timing engine (no DAW needed).
-juce_add_console_app(MidiPulseTest PRODUCT_NAME "MidiPulseTest")
-target_sources(MidiPulseTest PRIVATE Tests/TestMain.cpp)
-target_include_directories(MidiPulseTest PRIVATE Source)
-target_compile_definitions(MidiPulseTest PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
-target_link_libraries(MidiPulseTest PRIVATE
+juce_add_console_app(AbleChordTest PRODUCT_NAME "AbleChordTest")
+target_sources(AbleChordTest PRIVATE Tests/TestMain.cpp)
+target_include_directories(AbleChordTest PRIVATE Source)
+target_compile_definitions(AbleChordTest PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+target_link_libraries(AbleChordTest PRIVATE
     juce::juce_audio_basics
     juce::juce_recommended_config_flags)
 
 # Renders the editor to a PNG (layout check without a DAW).
-juce_add_console_app(MidiPulseShot PRODUCT_NAME "MidiPulseShot")
-target_sources(MidiPulseShot PRIVATE Tests/Snapshot.cpp Source/PluginProcessor.cpp Source/PluginEditor.cpp)
-target_include_directories(MidiPulseShot PRIVATE Source)
-target_compile_definitions(MidiPulseShot PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JucePlugin_Name="MidiPulse")
-target_link_libraries(MidiPulseShot PRIVATE juce::juce_audio_utils juce::juce_recommended_config_flags)
+juce_add_console_app(AbleChordShot PRODUCT_NAME "AbleChordShot")
+target_sources(AbleChordShot PRIVATE Tests/Snapshot.cpp Source/PluginProcessor.cpp Source/PluginEditor.cpp)
+target_include_directories(AbleChordShot PRIVATE Source)
+target_compile_definitions(AbleChordShot PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JucePlugin_Name="AbleChord")
+target_link_libraries(AbleChordShot PRIVATE juce::juce_audio_utils juce::juce_recommended_config_flags)

@@ -8,28 +8,29 @@ namespace
 float raw (const APVTS& s, const juce::String& id) { return s.getRawParameterValue (id)->load(); }
 } // namespace
 
-MidiPulseProcessor::MidiPulseProcessor()
+AbleChordProcessor::AbleChordProcessor()
     : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
+      // State tag and PLUGIN_CODE (MPls) are kept from the MidiPulse era so saved sets still load.
       apvts (*this, nullptr, "MidiPulse", createLayout())
 {
     for (auto& k : keyVel) k = 0;
     keyVel[mp::kRootNote] = 100; // default: C2 selected (= input note itself in Relative mode)
 }
 
-void MidiPulseProcessor::setKeyVel (int note, int vel)
+void AbleChordProcessor::setKeyVel (int note, int vel)
 {
     if (note < 0 || note >= mp::kNumKeys) return;
     keyVel[(size_t) note] = juce::jlimit (0, 127, vel);
     ++keysVersion;
 }
 
-void MidiPulseProcessor::clearKeys()
+void AbleChordProcessor::clearKeys()
 {
     for (auto& k : keyVel) k = 0;
     ++keysVersion;
 }
 
-juce::String MidiPulseProcessor::keysToString() const
+juce::String AbleChordProcessor::keysToString() const
 {
     juce::StringArray parts;
     for (int n = 0; n < mp::kNumKeys; ++n)
@@ -38,7 +39,7 @@ juce::String MidiPulseProcessor::keysToString() const
     return parts.joinIntoString (",");
 }
 
-void MidiPulseProcessor::keysFromString (const juce::String& str)
+void AbleChordProcessor::keysFromString (const juce::String& str)
 {
     for (auto& k : keyVel) k = 0;
     for (auto& part : juce::StringArray::fromTokens (str, ",", ""))
@@ -51,7 +52,7 @@ void MidiPulseProcessor::keysFromString (const juce::String& str)
     ++keysVersion;
 }
 
-APVTS::ParameterLayout MidiPulseProcessor::createLayout()
+APVTS::ParameterLayout AbleChordProcessor::createLayout()
 {
     using namespace juce;
     APVTS::ParameterLayout l;
@@ -82,7 +83,7 @@ APVTS::ParameterLayout MidiPulseProcessor::createLayout()
     return l;
 }
 
-mp::Settings MidiPulseProcessor::readSettings() const
+mp::Settings AbleChordProcessor::readSettings() const
 {
     mp::Settings s;
     s.mode = (mp::Mode) (int) raw (apvts, "mode");
@@ -103,12 +104,12 @@ mp::Settings MidiPulseProcessor::readSettings() const
     return s;
 }
 
-void MidiPulseProcessor::prepareToPlay (double sampleRate, int)
+void AbleChordProcessor::prepareToPlay (double sampleRate, int)
 {
     engine.prepare (sampleRate);
 }
 
-void MidiPulseProcessor::processBlock (juce::AudioBuffer<float>& audio, juce::MidiBuffer& midi)
+void AbleChordProcessor::processBlock (juce::AudioBuffer<float>& audio, juce::MidiBuffer& midi)
 {
     juce::ScopedNoDenormals noDenormals;
     audio.clear();
@@ -137,7 +138,7 @@ void MidiPulseProcessor::processBlock (juce::AudioBuffer<float>& audio, juce::Mi
     uiBpm = t.bpm;
 }
 
-void MidiPulseProcessor::processBlockBypassed (juce::AudioBuffer<float>& audio, juce::MidiBuffer& midi)
+void AbleChordProcessor::processBlockBypassed (juce::AudioBuffer<float>& audio, juce::MidiBuffer& midi)
 {
     audio.clear();
     if (! wasBypassed)
@@ -153,7 +154,7 @@ void MidiPulseProcessor::processBlockBypassed (juce::AudioBuffer<float>& audio, 
     }
 }
 
-void MidiPulseProcessor::getStateInformation (juce::MemoryBlock& dest)
+void AbleChordProcessor::getStateInformation (juce::MemoryBlock& dest)
 {
     auto state = apvts.copyState();
     state.setProperty ("keys", keysToString(), nullptr);
@@ -161,7 +162,7 @@ void MidiPulseProcessor::getStateInformation (juce::MemoryBlock& dest)
         copyXmlToBinary (*xml, dest);
 }
 
-void MidiPulseProcessor::setStateInformation (const void* data, int size)
+void AbleChordProcessor::setStateInformation (const void* data, int size)
 {
     if (auto xml = getXmlFromBinary (data, size))
         if (xml->hasTagName (apvts.state.getType()))
@@ -173,6 +174,6 @@ void MidiPulseProcessor::setStateInformation (const void* data, int size)
         }
 }
 
-juce::AudioProcessorEditor* MidiPulseProcessor::createEditor() { return new MidiPulseEditor (*this); }
+juce::AudioProcessorEditor* AbleChordProcessor::createEditor() { return new AbleChordEditor (*this); }
 
-juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new MidiPulseProcessor(); }
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new AbleChordProcessor(); }
